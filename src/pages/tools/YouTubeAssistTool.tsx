@@ -31,10 +31,42 @@ import {
   generateVideoChapters,
   generateShortsScript
 } from "@/services/geminiService";
+import { GuidedScheduleModal } from "@/components/scheduling/GuidedScheduleModal";
+import { savePost } from "@/services/firebaseService";
 
 const YouTubeAssistTool = () => {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState("titles");
+
+  // Scheduler State
+  const [showGuidedScheduler, setShowGuidedScheduler] = useState(false);
+  const [schedulerTitle, setSchedulerTitle] = useState("");
+  const [schedulerContent, setSchedulerContent] = useState("");
+
+  const handleOpenScheduler = (title: string, content: string) => {
+    setSchedulerTitle(title);
+    setSchedulerContent(content);
+    setShowGuidedScheduler(true);
+  };
+
+  const handleSaveDraft = async (title: string, content: string) => {
+    try {
+      await savePost({
+        title: title || "YouTube Video Idea",
+        content: content || title,
+        platform: "youtube",
+        status: "draft",
+        tags: ["YouTube Assist"],
+      });
+      toast({
+        title: "Saved to Content Calendar!",
+        description: "Your video idea is stored in drafts and ready to schedule.",
+      });
+    } catch (err) {
+      console.error(err);
+      toast({ title: "Failed to save draft", variant: "destructive" });
+    }
+  };
 
   const formatScriptHTML = (text: string) => {
     if (!text) return "";
@@ -977,6 +1009,19 @@ const YouTubeAssistTool = () => {
                       >
                         <Copy className="w-4 h-4" />
                       </button>
+                      <button
+                        onClick={() => {
+                          let text = post.content;
+                          if (post.options && post.options.length > 0) {
+                            text += '\n\nOptions:\n' + post.options.map((o: string) => `- ${o}`).join('\n');
+                          }
+                          handleOpenScheduler(`YouTube Community: ${post.type || 'Post'}`, text);
+                        }}
+                        className="px-2 py-1 rounded bg-red-600 hover:bg-red-700 text-white text-xs font-semibold flex items-center gap-1 transition-colors"
+                        title="Schedule in Content Calendar"
+                      >
+                        <Calendar className="w-3 h-3" /> Schedule
+                      </button>
                     </div>
                     <p className="text-sm mb-4 whitespace-pre-wrap">{post.content}</p>
                     {post.options && post.options.length > 0 && (
@@ -1151,7 +1196,7 @@ const YouTubeAssistTool = () => {
     <div className="min-h-screen bg-background flex flex-col">
       <Navbar />
       
-      <div className="flex-1 flex pt-16">
+      <div className="flex-1 flex pt-20">
         {/* Sidebar */}
         <aside className="w-72 border-r border-border/50 bg-card/30 hidden md:flex flex-col shrink-0">
           <div className="p-6">
@@ -1186,16 +1231,6 @@ const YouTubeAssistTool = () => {
               ))}
             </nav>
           </div>
-          
-          <div className="mt-auto p-6">
-            <div className="glass p-4 rounded-xl border border-red-500/20 bg-red-500/5">
-              <h4 className="font-bold text-sm mb-1">Pro Plan Active</h4>
-              <p className="text-xs text-muted-foreground mb-3">Unlimited AI Generations</p>
-              <div className="w-full bg-background rounded-full h-1.5 mb-1">
-                <div className="bg-red-500 h-1.5 rounded-full w-full"></div>
-              </div>
-            </div>
-          </div>
         </aside>
 
         {/* Main Content */}
@@ -1205,6 +1240,23 @@ const YouTubeAssistTool = () => {
           </div>
         </main>
       </div>
+
+      {/* Guided Multi-Step Scheduler Modal */}
+      <GuidedScheduleModal
+        isOpen={showGuidedScheduler}
+        onClose={() => setShowGuidedScheduler(false)}
+        initialPlatform="youtube"
+        initialTitle={schedulerTitle}
+        initialContent={schedulerContent}
+        initialStep={2} // Direct to Date selection
+        onScheduled={() => {
+          setShowGuidedScheduler(false);
+          toast({
+            title: "Scheduled in Content Calendar!",
+            description: "Your YouTube post has been queued for publishing.",
+          });
+        }}
+      />
     </div>
   );
 };

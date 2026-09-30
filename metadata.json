@@ -1,5 +1,6 @@
 {
   "name": "Viral Content Buddy",
-  "description": "An empty HTML page for repository creation.",
-  "requestFramePermissions": []
+  "description": "AI-powered personal branding and multi-platform content optimization operating system for YouTube, X, LinkedIn, Instagram, and Pinterest.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

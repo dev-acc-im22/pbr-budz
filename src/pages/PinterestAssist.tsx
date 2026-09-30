@@ -7,9 +7,9 @@ import { useAuth } from "@/contexts/AuthContext";
 import PinterestAssistTool from "./tools/PinterestAssistTool";
 
 const PinterestAssist = () => {
-  const { isAuthenticated, isMockMode } = useAuth();
+  const { isAuthenticated } = useAuth();
 
-  if (isAuthenticated || isMockMode) {
+  if (isAuthenticated) {
     return <PinterestAssistTool />;
   }
 

@@ -1,45 +1,45 @@
-import { useEffect, useRef } from "react";
+import { Award } from "lucide-react";
 
-const logos = [
-  "Forbes", "TechCrunch", "Product Hunt", "Y Combinator", "The Verge",
-  "Mashable", "Wired", "Fast Company",
+const trustedBrands = [
+  { name: "TechCrunch", label: "Featured" },
+  { name: "Forbes Creator", label: "Top Pick" },
+  { name: "Product Hunt", label: "#1 Product" },
+  { name: "Y Combinator Co.", label: "Top Pick" },
+  { name: "Bloomberg", label: "Report" },
+  { name: "Wired", label: "Featured" },
+  { name: "Fast Company", label: "Innovation" },
+  { name: "VentureBeat", label: "Featured" },
 ];
 
 const LogoMarquee = () => {
-  const scrollRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = scrollRef.current;
-    if (!el) return;
-    let animId: number;
-    let pos = 0;
-    const speed = 0.5;
-
-    const animate = () => {
-      pos -= speed;
-      if (pos <= -el.scrollWidth / 2) pos = 0;
-      el.style.transform = `translateX(${pos}px)`;
-      animId = requestAnimationFrame(animate);
-    };
-    animId = requestAnimationFrame(animate);
-    return () => cancelAnimationFrame(animId);
-  }, []);
-
   return (
-    <section className="py-12 overflow-hidden border-y border-border/30">
-      <p className="text-center text-xs text-muted-foreground uppercase tracking-widest mb-6 font-heading font-semibold">
-        As Featured In
-      </p>
-      <div className="relative">
-        <div ref={scrollRef} className="flex gap-16 whitespace-nowrap">
-          {[...logos, ...logos].map((name, i) => (
-            <span
-              key={i}
-              className="text-xl font-heading font-bold text-muted-foreground/30 select-none"
-            >
-              {name}
-            </span>
-          ))}
+    <section className="py-10 overflow-hidden">
+      <div className="container mx-auto px-4 max-w-6xl">
+        <div className="text-center mb-6">
+          <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-widest font-heading font-bold flex items-center justify-center gap-2">
+            <Award className="w-3.5 h-3.5 text-[#5A54F9]" />
+            <span>Recognized by top leaders and creators worldwide.</span>
+          </p>
+        </div>
+
+        {/* Pure CSS Marquee */}
+        <div className="relative w-full overflow-hidden mask-marquee py-2">
+          <div className="animate-marquee flex items-center gap-8 sm:gap-12 select-none">
+            {[...trustedBrands, ...trustedBrands, ...trustedBrands].map((brand, i) => (
+              <div
+                key={`${brand.name}-${i}`}
+                className="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#5A54F9]/40 transition-all group shrink-0 cursor-default"
+              >
+                <div className="w-2 h-2 rounded-full bg-[#5A54F9]/60 group-hover:bg-[#5A54F9] transition-colors" />
+                <span className="font-heading font-bold text-sm text-slate-800 dark:text-slate-200 group-hover:text-[#5A54F9] transition-colors tracking-tight">
+                  {brand.name}
+                </span>
+                <span className="text-[10px] font-semibold text-slate-500 bg-slate-200/70 dark:bg-slate-800 px-2 py-0.5 rounded-md">
+                  {brand.label}
+                </span>
+              </div>
+            ))}
+          </div>
         </div>
       </div>
     </section>

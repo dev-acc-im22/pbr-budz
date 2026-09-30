@@ -10,7 +10,7 @@
     --font-body: 'Montserrat', sans-serif;
 
     /* Light Mode Variables */
-    --background: 204 45% 98%; /* Very light ice blue / grey */
+    --background: 270 45% 98%; /* Very light purple / grey */
     --foreground: 216 50% 10%;
 
     --card: 0 0% 100%; /* White */
@@ -19,48 +19,48 @@
     --popover: 0 0% 100%;
     --popover-foreground: 216 50% 10%;
 
-    --primary: 200 80% 40%; /* Ice blue */
+    --primary: 242 93% 65%; /* #5A54F9 */
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 204 30% 94%; /* Light grey-blue */
+    --secondary: 242 30% 96%; /* Light grey-purple */
     --secondary-foreground: 216 50% 10%;
 
-    --muted: 204 30% 94%;
+    --muted: 242 30% 96%;
     --muted-foreground: 215 16% 47%;
 
-    --accent: 200 80% 40%;
+    --accent: 242 93% 65%;
     --accent-foreground: 0 0% 100%;
 
     --destructive: 0 84.2% 60.2%;
     --destructive-foreground: 210 40% 98%;
 
-    --border: 204 30% 90%;
-    --input: 204 30% 90%;
-    --ring: 200 80% 40%;
+    --border: 242 30% 90%;
+    --input: 242 30% 90%;
+    --ring: 242 93% 65%;
 
     --radius: 0.75rem;
 
     /* Custom tokens */
-    --glow-primary: 0 0 30px hsl(200 80% 40% / 0.3);
-    --glow-accent: 0 0 30px hsl(200 80% 40% / 0.3);
-    --gradient-primary: linear-gradient(to right, #38bdf8, #0284c7);
-    --gradient-brand: linear-gradient(to right, #38bdf8, #0284c7);
-    --gradient-surface: linear-gradient(180deg, hsl(204 45% 98%), hsl(204 30% 94%));
-    --gradient-card: linear-gradient(135deg, hsl(0 0% 100%), hsl(204 45% 98%));
+    --glow-primary: 0 0 30px hsl(242 93% 65% / 0.3);
+    --glow-accent: 0 0 30px hsl(242 93% 65% / 0.3);
+    --gradient-primary: linear-gradient(to right, #5A54F9, #5A54F9);
+    --gradient-brand: linear-gradient(to right, #5A54F9, #5A54F9);
+    --gradient-surface: linear-gradient(180deg, hsl(242 45% 98%), hsl(242 30% 94%));
+    --gradient-card: linear-gradient(135deg, hsl(0 0% 100%), hsl(242 45% 98%));
 
-    --logo-stop-1: #38bdf8;
-    --logo-stop-2: #0284c7;
-    --logo-stop-light-1: #7dd3fc;
-    --logo-stop-light-2: #38bdf8;
+    --logo-stop-1: #5A54F9;
+    --logo-stop-2: #5A54F9;
+    --logo-stop-light-1: #818cf8;
+    --logo-stop-light-2: #5A54F9;
 
-    --sidebar-background: 204 45% 98%;
+    --sidebar-background: 242 45% 98%;
     --sidebar-foreground: 216 50% 10%;
-    --sidebar-primary: 200 80% 40%;
+    --sidebar-primary: 242 93% 65%;
     --sidebar-primary-foreground: 0 0% 100%;
-    --sidebar-accent: 204 30% 94%;
+    --sidebar-accent: 242 30% 94%;
     --sidebar-accent-foreground: 216 50% 10%;
-    --sidebar-border: 204 30% 90%;
-    --sidebar-ring: 200 80% 40%;
+    --sidebar-border: 242 30% 90%;
+    --sidebar-ring: 242 93% 65%;
   }
 
   .dark {
@@ -73,7 +73,7 @@
     --popover: 210 40% 6%;
     --popover-foreground: 210 40% 98%;
 
-    --primary: 200 80% 60%;
+    --primary: 242 93% 65%;
     --primary-foreground: 210 40% 4%;
 
     --secondary: 210 30% 12%;
@@ -82,7 +82,7 @@
     --muted: 210 30% 12%;
     --muted-foreground: 210 20% 60%;
 
-    --accent: 200 80% 60%;
+    --accent: 242 93% 65%;
     --accent-foreground: 210 40% 4%;
 
     --destructive: 0 84.2% 60.2%;
@@ -90,26 +90,26 @@
 
     --border: 210 30% 16%;
     --input: 210 30% 16%;
-    --ring: 200 80% 60%;
+    --ring: 242 93% 65%;
 
     --gradient-surface: linear-gradient(180deg, hsl(210 40% 4%), hsl(210 30% 8%));
     --gradient-card: linear-gradient(135deg, hsl(210 40% 6%), hsl(210 30% 10%));
-    --gradient-primary: linear-gradient(to right, #7dd3fc, #38bdf8);
-    --gradient-brand: linear-gradient(to right, #7dd3fc, #38bdf8);
+    --gradient-primary: linear-gradient(to right, #818cf8, #5A54F9);
+    --gradient-brand: linear-gradient(to right, #818cf8, #5A54F9);
 
-    --logo-stop-1: #7dd3fc;
-    --logo-stop-2: #38bdf8;
-    --logo-stop-light-1: #bae6fd;
-    --logo-stop-light-2: #7dd3fc;
+    --logo-stop-1: #818cf8;
+    --logo-stop-2: #5A54F9;
+    --logo-stop-light-1: #c7d2fe;
+    --logo-stop-light-2: #818cf8;
 
     --sidebar-background: 210 40% 6%;
     --sidebar-foreground: 210 40% 98%;
-    --sidebar-primary: 200 80% 60%;
+    --sidebar-primary: 242 93% 65%;
     --sidebar-primary-foreground: 210 40% 4%;
     --sidebar-accent: 210 30% 12%;
     --sidebar-accent-foreground: 210 40% 98%;
     --sidebar-border: 210 30% 16%;
-    --sidebar-ring: 200 80% 60%;
+    --sidebar-ring: 242 93% 65%;
   }
 
   .theme-twitter {
@@ -163,7 +163,7 @@
   }
   
   .light body, :root body {
-    background: linear-gradient(to bottom, #F0F8FF, #F8FAFC, #FFFFFF);
+    background: linear-gradient(to bottom, #F5F3FF, #F8FAFC, #FFFFFF);
     background-attachment: fixed;
   }
   
@@ -209,7 +209,38 @@
   }
 
   .glass {
-    @apply bg-card/60 backdrop-blur-xl border border-border/50;
+    @apply bg-card/75 backdrop-blur-xl border border-border/60 shadow-sm;
+  }
+
+  .glass-premium {
+    @apply bg-card/85 backdrop-blur-2xl border border-border/70 shadow-lg;
+  }
+
+  .glass-dark {
+    @apply bg-slate-900/80 backdrop-blur-xl border border-slate-800/80 shadow-xl;
+  }
+
+  .mask-radial {
+    mask-image: radial-gradient(ellipse at center, black 40%, transparent 80%);
+  }
+
+  .mask-marquee {
+    mask-image: linear-gradient(to right, transparent, black 15%, black 85%, transparent);
+  }
+
+  @keyframes marquee {
+    0% { transform: translateX(0%); }
+    100% { transform: translateX(-50%); }
+  }
+
+  .animate-marquee {
+    display: flex;
+    width: max-content;
+    animation: marquee 35s linear infinite;
+  }
+
+  .animate-marquee:hover {
+    animation-play-state: paused;
   }
 
   [contenteditable]:empty:before {

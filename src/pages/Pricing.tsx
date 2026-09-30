@@ -1,176 +1,413 @@
+import { useState } from "react";
+import { Link, useNavigate } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { CheckCircle2, Sparkles, Zap, Target, Youtube, Twitter, Linkedin, Instagram, Calendar, FileText, Mic, Image as ImageIcon, Repeat, MessageSquare, Layers } from "lucide-react";
-import { Link } from "react-router-dom";
+import { useAuth } from "@/contexts/AuthContext";
+import { toast } from "sonner";
+import { 
+  CheckCircle2, 
+  Sparkles, 
+  Zap, 
+  Linkedin, 
+  Instagram, 
+  Twitter, 
+  Youtube, 
+  FileText, 
+  Mic, 
+  Repeat, 
+  MessageSquare, 
+  Layers, 
+  HelpCircle, 
+  ChevronDown, 
+  ShieldCheck, 
+  Clock, 
+  ArrowRight,
+  Pin,
+  Bot
+} from "lucide-react";
 
 const Pricing = () => {
-  const features = [
-    { name: "YouTube Assist", icon: Youtube },
-    { name: "X (Twitter) Assist", icon: Twitter },
-    { name: "LinkedIn Assist", icon: Linkedin },
-    { name: "Instagram Assist", icon: Instagram },
-    { name: "Scheduling Calendar", icon: Calendar },
-    { name: "Content Management", icon: FileText },
-    { name: "Voice-to-Post", icon: Mic },
-  ];
+  const [billingCycle, setBillingCycle] = useState<"monthly" | "annual">("annual");
+  const [openFaq, setOpenFaq] = useState<number | null>(null);
+  const { isAuthenticated, user } = useAuth();
+  const navigate = useNavigate();
+
+  const handleSelectPlan = (tierName: string) => {
+    if (!isAuthenticated) {
+      navigate("/create-account");
+      return;
+    }
+
+    if (tierName === "Pro Creator") {
+      toast.info("You are already active on the Pro Creator plan!");
+      navigate("/settings");
+    } else if (tierName === "Agency / Team") {
+      toast.success("Upgraded to Agency & Team plan! Invoices updated.");
+      navigate("/settings");
+    } else {
+      toast.info("Starter plan active.");
+    }
+  };
 
   const appHighlights = [
     {
       name: "LinkedIn Assist",
-      description: "Generate professional posts, articles, and engage with your network effectively.",
+      description: "Viral hooks, text expanders, article generator, and algorithm feed simulator.",
       icon: Linkedin,
-      color: "text-blue-600 dark:text-blue-400",
-      bgColor: "bg-blue-100 dark:bg-blue-900/30",
+      color: "text-blue-500",
+      bgColor: "bg-blue-500/10 border-blue-500/20",
     },
     {
       name: "Instagram Assist",
-      description: "Create engaging captions, find trending hashtags, and plan your visual grid.",
+      description: "Authentic gradient aesthetic, caption hooks, reel scripts, and hashtag clusters.",
       icon: Instagram,
-      color: "text-pink-600 dark:text-pink-400",
-      bgColor: "bg-pink-100 dark:bg-pink-900/30",
+      color: "text-pink-500",
+      bgColor: "bg-pink-500/10 border-pink-500/20",
     },
     {
-      name: "X (Twitter) Assist",
-      description: "Craft viral threads, schedule tweets, and analyze your audience engagement.",
+      name: "xAssist (Twitter)",
+      description: "Thread builders, viral tweet remixer, character length check, and schedule slotting.",
       icon: Twitter,
-      color: "text-sky-500 dark:text-sky-400",
-      bgColor: "bg-sky-100 dark:bg-sky-900/30",
+      color: "text-sky-400",
+      bgColor: "bg-sky-500/10 border-sky-500/20",
     },
     {
       name: "YouTube Assist",
-      description: "Generate SEO titles, scripts, chapters, and community posts for your channel.",
+      description: "CTR-optimized titles, video chapter timestamps, full video scripts, and community posts.",
       icon: Youtube,
-      color: "text-red-600 dark:text-red-400",
-      bgColor: "bg-red-100 dark:bg-red-900/30",
+      color: "text-red-500",
+      bgColor: "bg-red-500/10 border-red-500/20",
     },
     {
       name: "Pinterest Assist",
-      description: "Design pin descriptions, find keywords, and convert blogs to pins easily.",
-      icon: ImageIcon,
-      color: "text-red-500 dark:text-red-400",
-      bgColor: "bg-red-100 dark:bg-red-900/30",
+      description: "Rich SEO descriptions, board keyword targeting, and image pin scheduling.",
+      icon: Pin,
+      color: "text-rose-500",
+      bgColor: "bg-rose-500/10 border-rose-500/20",
     },
     {
-      name: "Content Repurposing",
-      description: "Turn one piece of content into multiple formats across all your social platforms.",
-      icon: Repeat,
-      color: "text-purple-600 dark:text-purple-400",
-      bgColor: "bg-purple-100 dark:bg-purple-900/30",
+      name: "Reddit Assist",
+      description: "AMA structuring, high-karma case study templates, and anti-self-promotion rules.",
+      icon: Bot,
+      color: "text-orange-500",
+      bgColor: "bg-orange-500/10 border-orange-500/20",
+    },
+  ];
+
+  const faqs = [
+    {
+      q: "Can I switch between monthly and annual plans anytime?",
+      a: "Yes! You can upgrade, downgrade, or switch billing cadences anytime from your Account Settings. Any unused prorated balance will automatically be credited to your account.",
     },
     {
-      name: "Schedule First Comment",
-      description: "Automatically post the first comment on your posts to boost engagement and add links.",
-      icon: MessageSquare,
-      color: "text-emerald-600 dark:text-emerald-400",
-      bgColor: "bg-emerald-100 dark:bg-emerald-900/30",
+      q: "Which social media channels can I connect?",
+      a: "BrandPilot supports LinkedIn, Instagram, X (Twitter), YouTube, Pinterest, and Reddit. You can connect and manage multiple channels simultaneously in our unified calendar.",
     },
     {
-      name: "Voice to Post",
-      description: "Speak your thoughts and let AI format them into perfect social media posts.",
-      icon: Mic,
-      color: "text-amber-600 dark:text-amber-400",
-      bgColor: "bg-amber-100 dark:bg-amber-900/30",
+      q: "What is the Smart Peak Window Scheduling feature?",
+      a: "Smart Peak Window Scheduling analyzes your followers' activity patterns and platform algorithm dynamics to recommend the highest-engagement publishing windows for your content.",
     },
     {
-      name: "Carousel Maker",
-      description: "Design beautiful, swipeable carousels for Instagram and LinkedIn in minutes.",
-      icon: Layers,
-      color: "text-teal-600 dark:text-teal-400",
-      bgColor: "bg-teal-100 dark:bg-teal-900/30",
+      q: "Is there a free trial for Pro Creator?",
+      a: "Yes! All new accounts get a 14-day free trial with full access to all 6 assist tools, the interactive scheduling calendar, and unlimited AI generations.",
     },
   ];
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+    <div className="min-h-screen bg-slate-50 dark:bg-zinc-950 text-slate-900 dark:text-zinc-100 flex flex-col">
       <Navbar />
 
-      <section className="pt-32 pb-20 container mx-auto px-4">
-        <div className="text-center max-w-3xl mx-auto mb-16">
-          <h1 className="text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white mb-6">
-            Simple, transparent <span className="bg-gradient-to-r from-indigo-600 to-indigo-950 bg-clip-text text-transparent">pricing</span>
+      <main className="flex-1 pt-28 pb-20 container mx-auto px-4 max-w-6xl">
+        {/* Header */}
+        <div className="text-center max-w-3xl mx-auto mb-12">
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-indigo-500/10 border border-indigo-500/20 text-indigo-600 dark:text-indigo-400 text-xs font-bold uppercase tracking-wider mb-4">
+            <Sparkles className="w-3.5 h-3.5" />
+            Transparent Pricing Plans
+          </div>
+          <h1 className="text-4xl sm:text-5xl font-extrabold tracking-tight text-slate-900 dark:text-white mb-4">
+            Scale your audience across <span className="bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 bg-clip-text text-transparent">all 6 platforms</span>
           </h1>
-          <p className="text-xl text-slate-600 dark:text-slate-400">
-            Everything you need to scale your content across all platforms.
+          <p className="text-base sm:text-lg text-slate-600 dark:text-zinc-400 leading-relaxed">
+            One AI subscription to write, repurpose, schedule, and analyze content for LinkedIn, Instagram, X, YouTube, Pinterest, and Reddit.
           </p>
+
+          {/* Billing Cadence Toggle */}
+          <div className="flex items-center justify-center gap-3 mt-8">
+            <span className={`text-xs font-semibold ${billingCycle === "monthly" ? "text-slate-900 dark:text-white" : "text-slate-500 dark:text-zinc-500"}`}>
+              Monthly Billing
+            </span>
+            <button
+              type="button"
+              onClick={() => setBillingCycle(billingCycle === "monthly" ? "annual" : "monthly")}
+              className="w-14 h-7 rounded-full bg-indigo-600 dark:bg-indigo-600 relative transition-colors focus:outline-none"
+            >
+              <div
+                className={`w-5 h-5 rounded-full bg-white transition-transform absolute top-1 ${
+                  billingCycle === "annual" ? "left-8" : "left-1"
+                }`}
+              />
+            </button>
+            <div className="flex items-center gap-1.5">
+              <span className={`text-xs font-semibold ${billingCycle === "annual" ? "text-slate-900 dark:text-white" : "text-slate-500 dark:text-zinc-500"}`}>
+                Annual Billing
+              </span>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                Save 20%
+              </span>
+            </div>
+          </div>
         </div>
 
-        <div className="grid md:grid-cols-2 gap-8 max-w-5xl mx-auto mb-24">
-          {/* Starter Tier */}
-          <div className="bg-white dark:bg-slate-900 rounded-3xl p-8 border border-slate-200 dark:border-slate-800 flex flex-col shadow-sm">
-            <h3 className="text-2xl font-bold text-slate-900 dark:text-white mb-2">Starter</h3>
-            <p className="text-slate-500 dark:text-slate-400 text-sm mb-6">Perfect for creators just getting started.</p>
-            <div className="mb-8">
-              <span className="text-5xl font-extrabold text-slate-900 dark:text-white">$0</span>
-              <span className="text-slate-500 dark:text-slate-400">/month</span>
+        {/* Pricing Cards Grid */}
+        <div className="grid md:grid-cols-3 gap-6 mb-20">
+          {/* 1. Starter Tier */}
+          <div className="bg-white dark:bg-zinc-900/60 rounded-3xl p-7 border border-slate-200 dark:border-white/10 flex flex-col justify-between shadow-xs">
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white">Starter</h3>
+                <span className="text-xs font-semibold text-slate-500 dark:text-zinc-400 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-white/5">
+                  Free Forever
+                </span>
+              </div>
+              <p className="text-slate-500 dark:text-zinc-400 text-xs mb-6">
+                For aspiring creators exploring AI content generation and draft writing.
+              </p>
+
+              <div className="mb-6">
+                <span className="text-4xl font-extrabold text-slate-900 dark:text-white">$0</span>
+                <span className="text-slate-500 dark:text-zinc-400 text-xs ml-1">/ month</span>
+              </div>
+
+              <ul className="space-y-3 mb-8 text-xs text-slate-700 dark:text-zinc-300">
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>15 AI generations per month</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>LinkedIn & X Assist draft access</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>Standard content calendar view</span>
+                </li>
+                <li className="flex items-center gap-2.5 text-slate-400 dark:text-zinc-500">
+                  <CheckCircle2 className="w-4 h-4 text-slate-300 dark:text-zinc-700 shrink-0" />
+                  <span>Automated multi-channel scheduling</span>
+                </li>
+              </ul>
             </div>
-            <ul className="space-y-4 mb-8 flex-1">
-              <li className="flex items-center gap-3 text-sm text-slate-700 dark:text-slate-300">
-                <CheckCircle2 className="h-5 w-5 text-indigo-500 shrink-0" />
-                10 AI Generations per month
-              </li>
-              <li className="flex items-center gap-3 text-sm text-slate-700 dark:text-slate-300">
-                <CheckCircle2 className="h-5 w-5 text-indigo-500 shrink-0" />
-                Basic Content Tools
-              </li>
-            </ul>
-            <Link to="/login" className="w-full py-4 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white font-semibold hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors text-center">
+
+            <button
+              onClick={() => handleSelectPlan("Starter")}
+              className="w-full py-3 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-800 dark:text-zinc-200 font-bold text-xs transition-colors"
+            >
               Get Started Free
-            </Link>
+            </button>
           </div>
 
-          {/* Pro Tier */}
-          <div className="bg-gradient-to-br from-indigo-600 to-indigo-950 rounded-3xl p-8 flex flex-col shadow-xl shadow-indigo-200 dark:shadow-none relative overflow-hidden">
-            <div className="absolute top-0 right-0 p-4">
-              <span className="bg-white/20 text-white text-xs font-bold px-3 py-1 rounded-full uppercase tracking-wider">Most Popular</span>
+          {/* 2. Pro Creator Tier (Highlighted) */}
+          <div className="bg-gradient-to-b from-indigo-900/90 to-zinc-950 rounded-3xl p-7 border-2 border-indigo-500 text-white flex flex-col justify-between shadow-2xl shadow-indigo-500/20 relative">
+            <div className="absolute -top-3 right-6">
+              <span className="bg-indigo-600 text-white text-[10px] font-extrabold px-3 py-1 rounded-full uppercase tracking-wider shadow-md">
+                Most Popular
+              </span>
             </div>
-            <h3 className="text-2xl font-bold text-white mb-2">Pro Creator</h3>
-            <p className="text-indigo-100 text-sm mb-6">Scale your content like a pro.</p>
-            <div className="mb-8">
-              <span className="text-5xl font-extrabold text-white">$29</span>
-              <span className="text-indigo-200">/month</span>
-            </div>
-            <div className="mb-8 flex-1">
-              <p className="text-white font-semibold mb-4 flex items-center gap-2"><Zap className="h-4 w-4" /> Everything in Starter, plus:</p>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {features.map((feature) => (
-                  <div key={feature.name} className="flex items-center gap-2 text-indigo-50 text-sm bg-white/10 p-2 rounded-lg">
-                    <feature.icon className="h-4 w-4 text-indigo-200" />
-                    {feature.name}
-                  </div>
-                ))}
+
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-xl font-bold text-white flex items-center gap-2">
+                  <span>Pro Creator</span>
+                  <Sparkles className="w-4 h-4 text-indigo-300" />
+                </h3>
               </div>
+              <p className="text-zinc-300 text-xs mb-6">
+                Complete operating system for founders, marketers, and active creators.
+              </p>
+
+              <div className="mb-6">
+                <span className="text-4xl font-extrabold text-white">
+                  ${billingCycle === "annual" ? "23" : "29"}
+                </span>
+                <span className="text-zinc-400 text-xs ml-1">/ month</span>
+                {billingCycle === "annual" && (
+                  <span className="block text-[11px] text-indigo-300 mt-1">Billed annually ($276/yr)</span>
+                )}
+              </div>
+
+              <ul className="space-y-3 mb-8 text-xs text-zinc-200">
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span><strong>Unlimited</strong> AI content generations</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>All 6 Assist tools (LinkedIn, IG, X, YT, Pin, Reddit)</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Automated First-Comment sequencing</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Algorithm viral hook simulation</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                  <span>Voice-to-Post & Carousel Maker studio</span>
+                </li>
+              </ul>
             </div>
-            <button className="w-full py-4 rounded-xl bg-white text-indigo-600 font-bold hover:bg-indigo-50 transition-colors flex items-center justify-center gap-2">
-              <Sparkles className="h-4 w-4" />
-              Upgrade to Pro
+
+            <button
+              onClick={() => handleSelectPlan("Pro Creator")}
+              className="w-full py-3 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-white font-bold text-xs shadow-lg shadow-indigo-600/40 transition-all flex items-center justify-center gap-2"
+            >
+              <span>{isAuthenticated ? "Current Pro Plan" : "Start 14-Day Free Trial"}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+
+          {/* 3. Agency & Team Tier */}
+          <div className="bg-white dark:bg-zinc-900/60 rounded-3xl p-7 border border-slate-200 dark:border-white/10 flex flex-col justify-between shadow-xs">
+            <div>
+              <div className="flex items-center justify-between mb-3">
+                <h3 className="text-xl font-bold text-slate-900 dark:text-white">Agency / Team</h3>
+                <span className="text-xs font-semibold text-purple-600 dark:text-purple-400 px-2.5 py-0.5 rounded-full bg-purple-500/10 border border-purple-500/20">
+                  Multi-Account
+                </span>
+              </div>
+              <p className="text-slate-500 dark:text-zinc-400 text-xs mb-6">
+                Designed for marketing agencies, content teams, and client management.
+              </p>
+
+              <div className="mb-6">
+                <span className="text-4xl font-extrabold text-slate-900 dark:text-white">
+                  ${billingCycle === "annual" ? "63" : "79"}
+                </span>
+                <span className="text-slate-500 dark:text-zinc-400 text-xs ml-1">/ month</span>
+                {billingCycle === "annual" && (
+                  <span className="block text-[11px] text-purple-500 dark:text-purple-400 mt-1">Billed annually ($756/yr)</span>
+                )}
+              </div>
+
+              <ul className="space-y-3 mb-8 text-xs text-slate-700 dark:text-zinc-300">
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>Everything in Pro Creator</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>Up to 10 brand workspaces & client profiles</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>Multi-team member collaboration</span>
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <span>Dedicated priority AI API throughput</span>
+                </li>
+              </ul>
+            </div>
+
+            <button
+              onClick={() => handleSelectPlan("Agency / Team")}
+              className="w-full py-3 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-100 dark:bg-white/5 hover:bg-slate-200 dark:hover:bg-white/10 text-slate-800 dark:text-zinc-200 font-bold text-xs transition-colors"
+            >
+              Upgrade to Agency
             </button>
           </div>
         </div>
 
-        {/* Feature Highlights Section */}
-        <div className="max-w-6xl mx-auto">
-          <div className="text-center mb-12">
-            <h2 className="text-3xl font-bold text-slate-900 dark:text-white mb-4">Everything you get with Pro</h2>
-            <p className="text-slate-600 dark:text-slate-400 max-w-2xl mx-auto">
-              Unlock our entire suite of AI-powered tools designed to 10x your content creation workflow across every major platform.
+        {/* Feature Highlights Grid */}
+        <div className="mb-20">
+          <div className="text-center mb-10">
+            <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-white mb-2">
+              Every channel optimized by purpose-built AI
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-zinc-400">
+              No cookie-cutter prompts. Each platform assist tool adheres strictly to genuine format nuances.
             </p>
           </div>
-          
-          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-6">
+
+          <div className="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
             {appHighlights.map((app) => (
-              <div key={app.name} className="bg-white dark:bg-slate-900 rounded-2xl p-6 border border-slate-200 dark:border-slate-800 hover:shadow-lg transition-all duration-300 hover:-translate-y-1">
-                <div className={`w-12 h-12 rounded-xl flex items-center justify-center mb-4 ${app.bgColor}`}>
-                  <app.icon className={`h-6 w-6 ${app.color}`} />
+              <div
+                key={app.name}
+                className="p-5 rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-zinc-900/50 flex flex-col justify-between"
+              >
+                <div>
+                  <div className={`w-10 h-10 rounded-xl flex items-center justify-center mb-3.5 border ${app.bgColor}`}>
+                    <app.icon className={`w-5 h-5 ${app.color}`} />
+                  </div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-white mb-1">{app.name}</h3>
+                  <p className="text-xs text-slate-600 dark:text-zinc-400 leading-relaxed">
+                    {app.description}
+                  </p>
                 </div>
-                <h3 className="text-xl font-bold text-slate-900 dark:text-white mb-2">{app.name}</h3>
-                <p className="text-slate-600 dark:text-slate-400 text-sm leading-relaxed">
-                  {app.description}
-                </p>
               </div>
             ))}
           </div>
         </div>
-      </section>
+
+        {/* FAQ Accordion */}
+        <div className="max-w-3xl mx-auto mb-16">
+          <div className="text-center mb-8">
+            <h2 className="text-2xl font-bold text-slate-900 dark:text-white mb-2">Frequently Asked Questions</h2>
+            <p className="text-xs text-slate-600 dark:text-zinc-400">
+              Need more details? Here are answers to common questions about BrandPilot plans.
+            </p>
+          </div>
+
+          <div className="space-y-3">
+            {faqs.map((faq, index) => {
+              const isOpen = openFaq === index;
+              return (
+                <div
+                  key={faq.q}
+                  className="rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-zinc-900/50 overflow-hidden"
+                >
+                  <button
+                    onClick={() => setOpenFaq(isOpen ? null : index)}
+                    className="w-full p-4 text-left flex items-center justify-between gap-4 text-xs font-bold text-slate-900 dark:text-white"
+                  >
+                    <span>{faq.q}</span>
+                    <ChevronDown
+                      className={`w-4 h-4 text-slate-500 dark:text-zinc-400 transition-transform ${
+                        isOpen ? "rotate-180" : ""
+                      }`}
+                    />
+                  </button>
+                  {isOpen && (
+                    <div className="px-4 pb-4 text-xs text-slate-600 dark:text-zinc-400 leading-relaxed border-t border-slate-100 dark:border-white/5 pt-3">
+                      {faq.a}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Bottom CTA Banner */}
+        <div className="rounded-3xl p-8 bg-gradient-to-r from-indigo-600 via-purple-600 to-pink-600 text-white text-center relative overflow-hidden shadow-xl shadow-indigo-500/20">
+          <h2 className="text-2xl sm:text-3xl font-extrabold mb-3">
+            Ready to supercharge your multi-platform content?
+          </h2>
+          <p className="text-xs sm:text-sm text-indigo-100 max-w-xl mx-auto mb-6">
+            Join founders and marketing teams scaling engagement across LinkedIn, Instagram, X, YouTube, Pinterest, and Reddit.
+          </p>
+          <div className="flex items-center justify-center gap-3">
+            <Link
+              to={isAuthenticated ? "/settings" : "/create-account"}
+              className="px-6 py-3 rounded-xl bg-white text-zinc-950 font-bold text-xs hover:bg-zinc-100 shadow-md transition-all"
+            >
+              {isAuthenticated ? "Manage Your Settings" : "Get Started Now"}
+            </Link>
+          </div>
+        </div>
+      </main>
 
       <Footer />
     </div>

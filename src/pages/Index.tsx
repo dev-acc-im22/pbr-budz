@@ -1,5 +1,6 @@
 import Navbar from "@/components/Navbar";
 import HeroSection from "@/components/HeroSection";
+import LiveDemoSection from "@/components/LiveDemoSection";
 import LogoMarquee from "@/components/LogoMarquee";
 import PlatformCards from "@/components/PlatformCards";
 import FeaturesSection from "@/components/FeaturesSection";
@@ -14,56 +15,25 @@ import Footer from "@/components/Footer";
 
 const Index = () => {
   return (
-    <div className="min-h-screen flex flex-col text-foreground">
+    <div className="min-h-screen flex flex-col text-foreground bg-background selection:bg-[#5A54F9] selection:text-white">
       <Navbar />
       
-      <div className="bg-[#F0F8FF] dark:bg-background">
+      <main className="flex-1">
         <HeroSection />
-      </div>
-      
-      <div className="bg-white dark:bg-background">
+        <LiveDemoSection />
         <LogoMarquee />
-      </div>
-      
-      <div className="bg-[#F8FAFC] dark:bg-background">
         <PlatformCards />
-      </div>
-      
-      <div className="bg-[#F0F8FF] dark:bg-background">
-        <FeaturesSection />
-      </div>
-      
-      <div className="bg-white dark:bg-background">
         <OldVsNewSection />
-      </div>
-      
-      <div className="bg-[#F8FAFC] dark:bg-background">
+        <FeaturesSection />
         <HowItWorks />
-      </div>
-      
-      <div className="bg-[#F0F8FF] dark:bg-background">
         <ComparisonSection />
-      </div>
-      
-      <div className="bg-white dark:bg-background">
         <TestimonialsSection />
-      </div>
-      
-      <div className="bg-[#F8FAFC] dark:bg-background">
         <PricingSection />
-      </div>
-      
-      <div className="bg-[#F0F8FF] dark:bg-background">
         <FAQSection />
-      </div>
-      
-      <div className="bg-white dark:bg-background">
         <CTASection />
-      </div>
-      
-      <div className="bg-[#F8FAFC] dark:bg-background">
-        <Footer />
-      </div>
+      </main>
+
+      <Footer />
     </div>
   );
 };

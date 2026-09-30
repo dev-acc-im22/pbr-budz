@@ -12,7 +12,7 @@ const ContentManagement = () => {
     { id: "drafts", title: "Drafts", color: "bg-slate-400", count: 8 },
     { id: "review", title: "In-Review", color: "bg-blue-400", count: 2 },
     { id: "approved", title: "Approved", color: "bg-green-400", count: 3 },
-    { id: "scheduled", title: "Scheduled", color: "bg-purple-400", count: 5 },
+    { id: "scheduled", title: "Scheduled", color: "bg-[#5A54F9]", count: 5 },
   ];
 
   const cards = [

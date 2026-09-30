@@ -14,7 +14,7 @@ const CarouselMaker = () => {
   const templates = [
     { title: "HOW TO WRITE HOOK THAT DON'T SUCK", color: "bg-[#1e1b4b]", accent: "bg-blue-500", author: "Jan Sinczer", tags: ["Copywriting", "Hooks"] },
     { title: "18 PRINCIPLES FOR THE 'PERFECT' LINKEDIN POST", color: "bg-[#1f2937]", accent: "bg-green-500", author: "Kari Rasmussen", tags: ["Strategy", "Listicle"] },
-    { title: "CONTENT PLAN STRATEGY", color: "bg-[#4f46e5]", accent: "bg-purple-500", author: "LOKI BRIGHT", tags: ["Planning", "Guide"] },
+    { title: "CONTENT PLAN STRATEGY", color: "bg-[#4f46e5]", accent: "bg-[#5A54F9]", author: "LOKI BRIGHT", tags: ["Planning", "Guide"] },
     { title: "5 WAYS TO GROW YOUR AUDIENCE", color: "bg-amber-900", accent: "bg-amber-500", author: "Alex Morgan", tags: ["Growth", "Tips"] },
     { title: "THE ANATOMY OF A VIRAL POST", color: "bg-slate-900", accent: "bg-rose-500", author: "Sarah Jenkins", tags: ["Analysis", "Viral"] },
     { title: "MY $10K/MONTH TECH STACK", color: "bg-teal-900", accent: "bg-teal-400", author: "David Chen", tags: ["Tools", "Business"] },
@@ -47,31 +47,31 @@ const CarouselMaker = () => {
             <nav className="space-y-2">
               <button 
                 onClick={() => setActiveTab("templates")}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'templates' ? 'bg-gradient-to-r from-purple-500 to-purple-600 text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'templates' ? 'bg-[#5A54F9] text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
               >
                 <LayoutTemplate className="w-4 h-4 shrink-0" /> <span className="truncate">Templates</span>
               </button>
               <button 
                 onClick={() => setActiveTab("colors")}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'colors' ? 'bg-gradient-to-r from-purple-500 to-purple-600 text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'colors' ? 'bg-[#5A54F9] text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
               >
                 <Palette className="w-4 h-4 shrink-0" /> <span className="truncate">Brand Colors</span>
               </button>
               <button 
                 onClick={() => setActiveTab("typography")}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'typography' ? 'bg-gradient-to-r from-purple-500 to-purple-600 text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'typography' ? 'bg-[#5A54F9] text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
               >
                 <Type className="w-4 h-4 shrink-0" /> <span className="truncate">Typography</span>
               </button>
               <button 
                 onClick={() => setActiveTab("assets")}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'assets' ? 'bg-gradient-to-r from-purple-500 to-purple-600 text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'assets' ? 'bg-[#5A54F9] text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
               >
                 <ImageIcon className="w-4 h-4 shrink-0" /> <span className="truncate">Assets</span>
               </button>
               <button 
                 onClick={() => setActiveTab("settings")}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'settings' ? 'bg-gradient-to-r from-purple-500 to-purple-600 text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
+                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'settings' ? 'bg-[#5A54F9] text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
               >
                 <Settings className="w-4 h-4 shrink-0" /> <span className="truncate">Settings</span>
               </button>
@@ -85,12 +85,12 @@ const CarouselMaker = () => {
                 value={topic}
                 onChange={(e) => setTopic(e.target.value)}
                 placeholder="Paste text, URL, or topic here to auto-generate a carousel..."
-                className="w-full bg-background border border-border/50 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-purple-500/50 resize-none min-h-[120px]"
+                className="w-full bg-background border border-border/50 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#5A54F9]/50 resize-none min-h-[120px]"
               ></textarea>
               <button 
                 onClick={handleGenerate}
                 disabled={!topic || isGenerating}
-                className="w-full bg-purple-600 text-white py-2 rounded-lg font-bold text-sm hover:bg-purple-700 transition-colors shadow-md shadow-purple-500/20 disabled:opacity-50 flex items-center justify-center gap-2"
+                className="w-full bg-[#5A54F9] text-white py-2 rounded-lg font-bold text-sm hover:bg-[#5A54F9]/90 transition-colors shadow-md shadow-[#5A54F9]/20 disabled:opacity-50 flex items-center justify-center gap-2"
               >
                 {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
                 {isGenerating ? "Generating..." : "Auto-Generate"}
@@ -104,7 +104,7 @@ const CarouselMaker = () => {
           <div className="mb-4 flex items-center justify-between">
             <div>
               <h1 className="font-heading font-bold text-3xl md:text-4xl mb-2 flex items-center gap-3">
-                <div className="w-10 h-10 bg-purple-500/10 text-purple-500 rounded-xl flex items-center justify-center">
+                <div className="w-10 h-10 bg-[#5A54F9]/10 text-[#5A54F9] rounded-xl flex items-center justify-center">
                   <Layout className="w-5 h-5" />
                 </div>
                 Carousel Maker
@@ -125,13 +125,13 @@ const CarouselMaker = () => {
             <div className="flex gap-6 mb-8 border-b border-border pb-2">
               <button 
                 onClick={() => setActiveTab("templates")}
-                className={`text-sm font-bold pb-2 -mb-[9px] transition-colors ${activeTab === 'templates' ? 'text-purple-500 border-b-2 border-purple-500' : 'text-muted-foreground hover:text-foreground'}`}
+                className={`text-sm font-bold pb-2 -mb-[9px] transition-colors ${activeTab === 'templates' ? 'text-[#5A54F9] border-b-2 border-[#5A54F9]' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 Templates Gallery
               </button>
               <button 
                 onClick={() => setActiveTab("editor")}
-                className={`text-sm font-bold pb-2 -mb-[9px] transition-colors ${activeTab === 'editor' ? 'text-purple-500 border-b-2 border-purple-500' : 'text-muted-foreground hover:text-foreground'}`}
+                className={`text-sm font-bold pb-2 -mb-[9px] transition-colors ${activeTab === 'editor' ? 'text-[#5A54F9] border-b-2 border-[#5A54F9]' : 'text-muted-foreground hover:text-foreground'}`}
               >
                 Editor
               </button>
@@ -187,9 +187,9 @@ const CarouselMaker = () => {
                 {/* Create Blank */}
                 <div 
                   onClick={() => setActiveTab("editor")}
-                  className="aspect-[3/4] border-2 border-dashed border-border/50 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-purple-500/50 hover:bg-purple-500/5 transition-colors group"
+                  className="aspect-[3/4] border-2 border-dashed border-border/50 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-[#5A54F9]/50 hover:bg-[#5A54F9]/5 transition-colors group"
                 >
-                  <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-4 group-hover:bg-purple-500/20 group-hover:text-purple-500 transition-colors">
+                  <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-4 group-hover:bg-[#5A54F9]/20 group-hover:text-[#5A54F9] transition-colors">
                     <Plus className="w-6 h-6" />
                   </div>
                   <h3 className="font-bold text-lg">Blank Canvas</h3>
@@ -252,14 +252,14 @@ const CarouselMaker = () => {
                     <div 
                       key={idx}
                       onClick={() => setCurrentSlide(idx)}
-                      className={`w-24 aspect-[4/5] rounded-lg cursor-pointer transition-all border-2 flex-shrink-0 ${currentSlide === idx ? 'border-purple-500 scale-105 shadow-md' : 'border-border/50 hover:border-purple-500/50 bg-muted/50'}`}
+                      className={`w-24 aspect-[4/5] rounded-lg cursor-pointer transition-all border-2 flex-shrink-0 ${currentSlide === idx ? 'border-[#5A54F9] scale-105 shadow-md' : 'border-border/50 hover:border-[#5A54F9]/50 bg-muted/50'}`}
                     >
                       <div className="w-full h-full bg-[#1e1b4b] rounded-md opacity-80 flex items-center justify-center text-white/50 font-bold text-xs">
                         {idx + 1}
                       </div>
                     </div>
                   ))}
-                  <div className="w-24 aspect-[4/5] rounded-lg border-2 border-dashed border-border/50 flex items-center justify-center cursor-pointer hover:border-purple-500/50 hover:bg-purple-500/5 transition-colors flex-shrink-0">
+                  <div className="w-24 aspect-[4/5] rounded-lg border-2 border-dashed border-border/50 flex items-center justify-center cursor-pointer hover:border-[#5A54F9]/50 hover:bg-[#5A54F9]/5 transition-colors flex-shrink-0">
                     <Plus className="w-6 h-6 text-muted-foreground" />
                   </div>
                 </div>

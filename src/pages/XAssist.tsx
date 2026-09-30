@@ -76,7 +76,7 @@ const XAssist = () => {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
   const { isAuthenticated, isMockMode } = useAuth();
 
-  if (isAuthenticated || isMockMode || import.meta.env.VITE_USE_MOCK_DATA === 'true') {
+  if (isAuthenticated) {
     return <XAssistTool />;
   }
 

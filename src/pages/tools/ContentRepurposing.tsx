@@ -73,7 +73,7 @@ const ContentRepurposing = () => {
         <div className="flex-1 flex flex-col gap-6">
           <div className="mb-2">
             <h1 className="font-heading font-bold text-3xl md:text-4xl mb-2 flex items-center gap-3">
-              <div className="w-10 h-10 bg-indigo-500/10 text-indigo-500 rounded-xl flex items-center justify-center">
+              <div className="w-10 h-10 bg-[#5A54F9]/10 text-[#5A54F9] rounded-xl flex items-center justify-center">
                 <Sparkles className="w-5 h-5" />
               </div>
               Content Repurposing
@@ -115,7 +115,7 @@ const ContentRepurposing = () => {
                 className={`bg-card border rounded-xl p-4 cursor-pointer transition-all ${activeTab === 'pdf' ? 'border-primary ring-1 ring-primary/20 shadow-md' : 'border-border/50 hover:border-primary/50'}`}
               >
                 <div className="flex items-center gap-3 mb-2">
-                  <div className="w-8 h-8 bg-indigo-500/10 text-indigo-500 rounded-lg flex items-center justify-center">
+                  <div className="w-8 h-8 bg-[#5A54F9]/10 text-[#5A54F9] rounded-lg flex items-center justify-center">
                     <FileText className="w-4 h-4" />
                   </div>
                   <h3 className="font-bold text-sm">PDF Document</h3>

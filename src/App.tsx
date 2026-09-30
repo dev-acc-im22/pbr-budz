@@ -1,3 +1,4 @@
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -17,22 +18,26 @@ import VoiceToPost from "./pages/tools/VoiceToPost";
 import CarouselMaker from "./pages/tools/CarouselMaker";
 import ContentManagement from "./pages/tools/ContentManagement";
 import SchedulingCalendar from "./pages/tools/SchedulingCalendar";
-import ScheduleFirstComment from "./pages/tools/ScheduleFirstComment";
+import EvergreenRecycle from "./pages/tools/EvergreenRecycle";
 import ContentCalendarLanding from "./pages/ContentCalendarLanding";
 import PinterestAssist from "./pages/PinterestAssist";
+import RedditAssist from "./pages/RedditAssist";
 import Pricing from "./pages/Pricing";
+import Settings from "./pages/Settings";
+import Docs from "./pages/Docs";
+import SchedulePage from "./pages/SchedulePage";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
 
 const AuthWrapper = ({ children }: { children: React.ReactNode }) => {
-  const { isAuthenticated, isMockMode } = useAuth();
+  const { isAuthenticated } = useAuth();
   const location = useLocation();
 
   const isProtectedRoute = location.pathname.startsWith('/tools');
   const isSchedulingCalendar = location.pathname === '/tools/scheduling-calendar';
 
-  if (isProtectedRoute && !isAuthenticated && !isMockMode) {
+  if (isProtectedRoute && !isAuthenticated) {
     if (isSchedulingCalendar) {
       return <ContentCalendarLanding />;
     }
@@ -48,38 +53,48 @@ const AuthWrapper = ({ children }: { children: React.ReactNode }) => {
 };
 
 const App = () => (
-  <ThemeProvider defaultTheme="light" storageKey="brandpilot-theme">
-    <AuthProvider>
-      <QueryClientProvider client={queryClient}>
-        <TooltipProvider>
-          <Toaster />
-          <Sonner />
-          <BrowserRouter>
-            <AuthWrapper>
-              <Routes>
-                <Route path="/" element={<Index />} />
-                <Route path="/login" element={<><Navbar /><LoginScreen /></>} />
-                <Route path="/youtube-assist" element={<YouTubeAssist />} />
-                <Route path="/x-assist" element={<XAssist />} />
-                <Route path="/linkedin-assist" element={<LinkedInAssist />} />
-                <Route path="/instagram-assist" element={<InstagramAssist />} />
-                <Route path="/tools/content-repurposing" element={<ContentRepurposing />} />
-                <Route path="/tools/voice-to-post" element={<VoiceToPost />} />
-                <Route path="/tools/carousel-maker" element={<CarouselMaker />} />
-                <Route path="/tools/content-management" element={<ContentManagement />} />
-                <Route path="/tools/scheduling-calendar" element={<SchedulingCalendar />} />
-                <Route path="/tools/schedule-first-comment" element={<ScheduleFirstComment />} />
-                <Route path="/content-calendar" element={<><Navbar /><ContentCalendarLanding /></>} />
-                <Route path="/pinterest-assist" element={<PinterestAssist />} />
-                <Route path="/pricing" element={<Pricing />} />
-                <Route path="*" element={<NotFound />} />
-              </Routes>
-            </AuthWrapper>
-          </BrowserRouter>
-        </TooltipProvider>
-      </QueryClientProvider>
-    </AuthProvider>
-  </ThemeProvider>
+  <ErrorBoundary>
+    <ThemeProvider defaultTheme="light" storageKey="brandpilot-theme">
+      <AuthProvider>
+        <QueryClientProvider client={queryClient}>
+          <TooltipProvider>
+            <Toaster />
+            <Sonner />
+            <BrowserRouter>
+              <AuthWrapper>
+                <Routes>
+                  <Route path="/" element={<Index />} />
+                  <Route path="/login" element={<><Navbar /><LoginScreen initialMode="signin" /></>} />
+                  <Route path="/create-account" element={<><Navbar /><LoginScreen initialMode="signup" /></>} />
+                  <Route path="/signup" element={<><Navbar /><LoginScreen initialMode="signup" /></>} />
+                  <Route path="/sign-in" element={<><Navbar /><LoginScreen initialMode="signin" /></>} />
+                  <Route path="/youtube-assist" element={<YouTubeAssist />} />
+                  <Route path="/x-assist" element={<XAssist />} />
+                  <Route path="/linkedin-assist" element={<LinkedInAssist />} />
+                  <Route path="/instagram-assist" element={<InstagramAssist />} />
+                  <Route path="/tools/content-repurposing" element={<ContentRepurposing />} />
+                  <Route path="/tools/voice-to-post" element={<VoiceToPost />} />
+                  <Route path="/tools/carousel-maker" element={<CarouselMaker />} />
+                  <Route path="/tools/content-management" element={<ContentManagement />} />
+                  <Route path="/tools/scheduling-calendar" element={<SchedulingCalendar />} />
+                  <Route path="/tools/evergreen-recycle" element={<EvergreenRecycle />} />
+                  <Route path="/content-calendar" element={<><Navbar /><ContentCalendarLanding /></>} />
+                  <Route path="/pinterest-assist" element={<PinterestAssist />} />
+                  <Route path="/reddit-assist" element={<RedditAssist />} />
+                  <Route path="/schedule" element={<SchedulePage />} />
+                  <Route path="/pricing" element={<Pricing />} />
+                  <Route path="/settings" element={<Settings />} />
+                  <Route path="/docs" element={<Docs />} />
+                  <Route path="/docs/scheduling" element={<Docs />} />
+                  <Route path="*" element={<NotFound />} />
+                </Routes>
+              </AuthWrapper>
+            </BrowserRouter>
+          </TooltipProvider>
+        </QueryClientProvider>
+      </AuthProvider>
+    </ThemeProvider>
+  </ErrorBoundary>
 );
 
 export default App;

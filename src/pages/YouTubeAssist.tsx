@@ -156,9 +156,9 @@ But what if I told you that you could predict a video's success *before* you eve
 
 const YouTubeAssist = () => {
   const [openFaq, setOpenFaq] = useState<number | null>(0);
-  const { isAuthenticated, isMockMode } = useAuth();
+  const { isAuthenticated } = useAuth();
 
-  if (isAuthenticated || isMockMode) {
+  if (isAuthenticated) {
     return <YouTubeAssistTool />;
   }
 

@@ -39,7 +39,7 @@ const ContentCalendarLanding = () => {
           </p>
           <Link
             to="/login"
-            className="inline-flex items-center gap-2 px-8 py-4 rounded-xl bg-gradient-to-r from-violet-600 via-purple-500 to-fuchsia-500 text-white font-semibold text-lg shadow-lg hover:shadow-xl transition-transform hover:scale-105"
+            className="inline-flex items-center gap-2 px-8 py-4 rounded-xl bg-[#5A54F9] text-white font-semibold text-lg shadow-lg hover:shadow-xl transition-transform hover:scale-105"
           >
             Get Started Free
           </Link>
@@ -52,7 +52,7 @@ const ContentCalendarLanding = () => {
           <div className="grid md:grid-cols-2 lg:grid-cols-4 gap-8">
             {features.map((feature, index) => (
               <div key={index} className="p-6 rounded-2xl bg-background border border-border shadow-sm hover:shadow-md transition-shadow">
-                <feature.icon className="h-10 w-10 text-purple-500 mb-4" />
+                <feature.icon className="h-10 w-10 text-[#5A54F9] mb-4" />
                 <h3 className="font-heading font-bold text-lg mb-2">{feature.title}</h3>
                 <p className="text-sm text-muted-foreground">{feature.description}</p>
               </div>

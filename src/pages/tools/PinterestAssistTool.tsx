@@ -4,6 +4,8 @@ import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { useToast } from "@/components/ui/use-toast";
 import { generatePinterestPinFromUrl, generatePinSEO, analyzeBoardStrategy, generateIdeaPinStoryboard, generateSmartSchedule } from "@/services/geminiService";
+import { GuidedScheduleModal } from "@/components/scheduling/GuidedScheduleModal";
+import { savePost } from "@/services/firebaseService";
 
 const PinterestLogo = ({ className }: { className?: string }) => (
   <svg className={className} viewBox="0 0 24 24" fill="currentColor">
@@ -20,6 +22,36 @@ const dimensions = [
 const PinterestAssistTool = () => {
   const { toast } = useToast();
   const [activeTab, setActiveTab] = useState("generator");
+
+  // Scheduler State
+  const [showGuidedScheduler, setShowGuidedScheduler] = useState(false);
+  const [schedulerTitle, setSchedulerTitle] = useState("");
+  const [schedulerContent, setSchedulerContent] = useState("");
+
+  const handleOpenScheduler = (title: string, content: string) => {
+    setSchedulerTitle(title);
+    setSchedulerContent(content);
+    setShowGuidedScheduler(true);
+  };
+
+  const handleSaveDraft = async (title: string, content: string) => {
+    try {
+      await savePost({
+        title: title || "Pinterest Pin Draft",
+        content: content || title,
+        platform: "pinterest",
+        status: "draft",
+        tags: ["Pinterest Assist"],
+      });
+      toast({
+        title: "Saved to Content Calendar!",
+        description: "Your Pin is stored in drafts and ready to schedule.",
+      });
+    } catch (err) {
+      console.error(err);
+      toast({ title: "Failed to save draft", variant: "destructive" });
+    }
+  };
   
   // Generator State
   const [url, setUrl] = useState("");
@@ -162,16 +194,6 @@ const PinterestAssistTool = () => {
               ))}
             </nav>
           </div>
-          
-          <div className="mt-auto p-6">
-            <div className="glass p-4 rounded-xl border border-[#E60023]/20 bg-[#E60023]/5">
-              <h4 className="font-bold text-sm mb-1">Pro Plan Active</h4>
-              <p className="text-xs text-muted-foreground mb-3">Unlimited AI Generations</p>
-              <div className="w-full bg-background rounded-full h-1.5 mb-1">
-                <div className="bg-[#E60023] h-1.5 rounded-full w-full"></div>
-              </div>
-            </div>
-          </div>
         </aside>
 
         {/* Main Content */}
@@ -289,28 +311,67 @@ const PinterestAssistTool = () => {
               </div>
 
               {seoResults ? (
-                <div className="grid md:grid-cols-2 gap-6">
-                  <div className="bg-card border border-border/50 rounded-2xl p-6">
-                    <h3 className="font-bold mb-4 flex items-center gap-2"><PenTool className="w-4 h-4 text-[#E60023]" /> Optimized Titles</h3>
-                    <ul className="space-y-3">
-                      {seoResults.titles.map((title, i) => (
-                        <li key={i} className="p-3 bg-background rounded-lg border border-border/50 text-sm flex justify-between items-start gap-2">
-                          <span>{title}</span>
-                          <button onClick={() => { navigator.clipboard.writeText(title); toast({title: "Copied!"}); }} className="text-muted-foreground hover:text-foreground"><Copy className="w-4 h-4" /></button>
-                        </li>
-                      ))}
-                    </ul>
+                <div className="space-y-6">
+                  {/* Scheduling Action Bar */}
+                  <div className="bg-gradient-to-r from-[#E60023]/10 to-orange-500/10 border border-[#E60023]/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-[#E60023] text-white flex items-center justify-center shrink-0 shadow-sm">
+                        <Calendar className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h4 className="font-bold text-sm text-foreground">Ready to Schedule this Pin?</h4>
+                        <p className="text-xs text-muted-foreground">Pick a date & time or save as draft in your unified Content Calendar.</p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button
+                        onClick={() => handleSaveDraft(seoResults.titles[0] || "", seoResults.descriptions[0] || "")}
+                        className="px-3 py-1.5 rounded-xl bg-secondary hover:bg-secondary/80 text-foreground text-xs font-semibold border border-border transition-colors"
+                      >
+                        Save Draft
+                      </button>
+                      <button
+                        onClick={() => handleOpenScheduler(seoResults.titles[0] || "", seoResults.descriptions[0] || "")}
+                        className="px-3.5 py-1.5 rounded-xl bg-[#E60023] hover:bg-[#bd081c] text-white text-xs font-bold transition-all shadow-sm flex items-center gap-1.5"
+                      >
+                        <Calendar className="w-3.5 h-3.5" />
+                        <span>Schedule Pin</span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="bg-card border border-border/50 rounded-2xl p-6">
-                    <h3 className="font-bold mb-4 flex items-center gap-2"><Search className="w-4 h-4 text-[#E60023]" /> SEO Descriptions</h3>
-                    <ul className="space-y-3">
-                      {seoResults.descriptions.map((desc, i) => (
-                        <li key={i} className="p-3 bg-background rounded-lg border border-border/50 text-sm flex justify-between items-start gap-2">
-                          <span className="text-muted-foreground">{desc}</span>
-                          <button onClick={() => { navigator.clipboard.writeText(desc); toast({title: "Copied!"}); }} className="text-muted-foreground hover:text-foreground shrink-0"><Copy className="w-4 h-4" /></button>
-                        </li>
-                      ))}
-                    </ul>
+
+                  <div className="grid md:grid-cols-2 gap-6">
+                    <div className="bg-card border border-border/50 rounded-2xl p-6">
+                      <h3 className="font-bold mb-4 flex items-center gap-2"><PenTool className="w-4 h-4 text-[#E60023]" /> Optimized Titles</h3>
+                      <ul className="space-y-3">
+                        {seoResults.titles.map((title, i) => (
+                          <li key={i} className="p-3 bg-background rounded-lg border border-border/50 text-sm flex justify-between items-start gap-2">
+                            <span>{title}</span>
+                            <div className="flex items-center gap-1 shrink-0">
+                              <button
+                                onClick={() => handleOpenScheduler(title, seoResults.descriptions[0] || "")}
+                                title="Schedule with this title"
+                                className="text-xs text-muted-foreground hover:text-[#E60023] px-1.5 py-0.5 rounded hover:bg-[#E60023]/10"
+                              >
+                                Schedule
+                              </button>
+                              <button onClick={() => { navigator.clipboard.writeText(title); toast({title: "Copied!"}); }} className="text-muted-foreground hover:text-foreground p-1"><Copy className="w-4 h-4" /></button>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                    <div className="bg-card border border-border/50 rounded-2xl p-6">
+                      <h3 className="font-bold mb-4 flex items-center gap-2"><Search className="w-4 h-4 text-[#E60023]" /> SEO Descriptions</h3>
+                      <ul className="space-y-3">
+                        {seoResults.descriptions.map((desc, i) => (
+                          <li key={i} className="p-3 bg-background rounded-lg border border-border/50 text-sm flex justify-between items-start gap-2">
+                            <span className="text-muted-foreground">{desc}</span>
+                            <button onClick={() => { navigator.clipboard.writeText(desc); toast({title: "Copied!"}); }} className="text-muted-foreground hover:text-foreground shrink-0"><Copy className="w-4 h-4" /></button>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
                   </div>
                 </div>
               ) : (
@@ -555,6 +616,24 @@ const PinterestAssistTool = () => {
           )}
         </div>
       </main>
+
+      {/* Guided Multi-Step Scheduler Modal */}
+      <GuidedScheduleModal
+        isOpen={showGuidedScheduler}
+        onClose={() => setShowGuidedScheduler(false)}
+        initialPlatform="pinterest"
+        initialTitle={schedulerTitle}
+        initialContent={schedulerContent}
+        initialStep={2} // Direct to Date selection
+        onScheduled={() => {
+          setShowGuidedScheduler(false);
+          toast({
+            title: "Scheduled in Content Calendar!",
+            description: "Your Pin has been queued for publishing.",
+          });
+        }}
+      />
+
       <Footer />
     </div>
   );

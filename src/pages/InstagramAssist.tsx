@@ -329,7 +329,7 @@ const InstagramAssist = () => {
   const [activeFeature, setActiveFeature] = useState(0);
   const { isAuthenticated, isMockMode } = useAuth();
 
-  if (isAuthenticated || isMockMode || import.meta.env.VITE_USE_MOCK_DATA === 'true') {
+  if (isAuthenticated) {
     return <InstaAssistTool />;
   }
 
@@ -351,7 +351,7 @@ const InstagramAssist = () => {
             transition={{ duration: 0.6 }}
             className="font-heading font-extrabold text-4xl sm:text-5xl md:text-7xl leading-tight mb-6"
           >
-            Build a Stunning <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">Instagram Brand</span> with AI
+            Build a Stunning <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">Instagram Brand</span> with AI
           </motion.h1>
           <motion.p
             initial={{ opacity: 0, y: 15 }}
@@ -362,7 +362,7 @@ const InstagramAssist = () => {
             Generate viral captions, plan your grid, create Reels scripts, and grow your audience — all powered by AI that understands Instagram's algorithm.
           </motion.p>
 
-          <Link to="/login" state={{ from: "/instagram-assist" }} className="inline-flex items-center gap-2 px-8 py-4 rounded-xl bg-gradient-primary text-primary-foreground font-bold glow-primary hover:scale-105 transition-transform">
+          <Link to="/login" state={{ from: "/instagram-assist" }} className="inline-flex items-center gap-2 px-8 py-4 rounded-xl bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] text-white font-bold shadow-lg shadow-rose-500/25 hover:scale-105 transition-transform">
             <Sparkles className="h-5 w-5" />
             Start Growing on Instagram
             <ArrowRight className="h-4 w-4" />
@@ -377,7 +377,7 @@ const InstagramAssist = () => {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-8 max-w-4xl mx-auto text-center">
             {stats.map((s) => (
               <div key={s.value}>
-                <p className="font-heading font-black text-3xl md:text-4xl bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent mb-1">{s.value}</p>
+                <p className="font-heading font-black text-3xl md:text-4xl bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent mb-1">{s.value}</p>
                 <p className="text-sm text-muted-foreground">{s.label}</p>
               </div>
             ))}
@@ -390,7 +390,7 @@ const InstagramAssist = () => {
         <div className="container mx-auto px-4 max-w-4xl">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="text-center mb-12">
             <h2 className="font-heading font-bold text-3xl md:text-5xl mb-4">
-              Free Instagram <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">Caption Generator</span>
+              Free Instagram <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">Caption Generator</span>
             </h2>
             <p className="text-muted-foreground max-w-xl mx-auto">
               Create scroll-stopping captions that drive engagement. Write, format, preview, and copy — all in one place.
@@ -406,7 +406,7 @@ const InstagramAssist = () => {
         <div className="relative container mx-auto px-4 max-w-6xl">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="text-center mb-12">
             <h2 className="font-heading font-bold text-3xl md:text-5xl mb-4">
-              AI that understands <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">Instagram's algorithm</span>
+              AI that understands <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">Instagram's algorithm</span>
             </h2>
             <p className="text-muted-foreground max-w-2xl mx-auto">Built specifically for Instagram creators. Every feature is designed to help you grow.</p>
           </motion.div>
@@ -418,7 +418,7 @@ const InstagramAssist = () => {
                 onClick={() => setActiveFeature(i)}
                 className={`px-5 py-2.5 rounded-xl text-sm font-semibold transition-all ${
                   activeFeature === i
-                    ? "bg-gradient-primary text-primary-foreground glow-primary"
+                    ? "bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] text-white shadow-md shadow-rose-500/25"
                     : "glass text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -442,7 +442,7 @@ const InstagramAssist = () => {
                 <ul className="space-y-3">
                   {coreFeatures[activeFeature].bullets.map((b) => (
                     <li key={b} className="flex items-start gap-3">
-                      <CheckCircle2 className="h-5 w-5 text-accent shrink-0 mt-0.5" />
+                      <CheckCircle2 className="h-5 w-5 text-rose-500 shrink-0 mt-0.5" />
                       <span className="text-sm">{b}</span>
                     </li>
                   ))}
@@ -467,7 +467,7 @@ const InstagramAssist = () => {
         <div className="container mx-auto px-4 max-w-4xl">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="text-center mb-14">
             <h2 className="font-heading font-bold text-3xl md:text-5xl mb-4">
-              From idea to viral post. <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">Three simple steps.</span>
+              From idea to viral post. <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">Three simple steps.</span>
             </h2>
             <p className="text-muted-foreground">Start with an idea, a trend, or just a feeling — BrandPilot handles the rest.</p>
           </motion.div>
@@ -482,7 +482,7 @@ const InstagramAssist = () => {
                 transition={{ delay: i * 0.15 }}
                 className="glass rounded-2xl p-8 text-center relative"
               >
-                <span className="font-heading font-black text-5xl text-accent/20 absolute top-4 left-6">{s.step}</span>
+                <span className="font-heading font-black text-5xl text-rose-500/20 absolute top-4 left-6">{s.step}</span>
                 <div className="relative z-10 pt-8">
                   <h3 className="font-heading font-bold text-lg mb-3">{s.title}</h3>
                   <p className="text-sm text-muted-foreground leading-relaxed">{s.desc}</p>
@@ -499,7 +499,7 @@ const InstagramAssist = () => {
         <div className="relative container mx-auto px-4">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="text-center mb-16">
             <h2 className="font-heading font-bold text-3xl md:text-5xl mb-4">
-              8 AI Tools for <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">Instagram Growth</span>
+              8 AI Tools for <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">Instagram Growth</span>
             </h2>
           </motion.div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 max-w-6xl mx-auto">
@@ -511,10 +511,10 @@ const InstagramAssist = () => {
                 whileInView="visible" 
                 viewport={{ once: true }}
                 transition={{ delay: i * 0.05 }}
-                className="glass rounded-2xl p-6 group hover:border-primary/40 transition-all"
+                className="glass rounded-2xl p-6 group hover:border-rose-500/40 transition-all"
               >
-                <div className="w-11 h-11 rounded-xl bg-primary/10 flex items-center justify-center mb-4 group-hover:bg-primary/20 transition-colors">
-                  <t.icon className="h-5 w-5 text-accent" />
+                <div className="w-11 h-11 rounded-xl bg-rose-500/10 flex items-center justify-center mb-4 group-hover:bg-rose-500/20 transition-colors">
+                  <t.icon className="h-5 w-5 text-rose-500" />
                 </div>
                 <h3 className="font-heading font-bold text-sm mb-2">{t.title}</h3>
                 <p className="text-xs text-muted-foreground leading-relaxed">{t.desc}</p>
@@ -529,7 +529,7 @@ const InstagramAssist = () => {
         <div className="container mx-auto px-4">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="text-center mb-16">
             <h2 className="font-heading font-bold text-3xl md:text-4xl mb-4">
-              Everything you need in <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">one platform</span>
+              Everything you need in <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">one platform</span>
             </h2>
             <p className="text-muted-foreground max-w-xl mx-auto">From content creation to performance tracking — BrandPilot has you covered.</p>
           </motion.div>
@@ -544,8 +544,8 @@ const InstagramAssist = () => {
                 transition={{ delay: i * 0.05 }}
                 className="glass rounded-2xl p-6"
               >
-                <div className="w-10 h-10 rounded-lg bg-primary/10 flex items-center justify-center mb-3">
-                  <t.icon className="h-5 w-5 text-accent" />
+                <div className="w-10 h-10 rounded-lg bg-rose-500/10 flex items-center justify-center mb-3">
+                  <t.icon className="h-5 w-5 text-rose-500" />
                 </div>
                 <h3 className="font-heading font-bold text-sm mb-2">{t.title}</h3>
                 <p className="text-xs text-muted-foreground">{t.desc}</p>
@@ -561,7 +561,7 @@ const InstagramAssist = () => {
         <div className="relative container mx-auto px-4">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="text-center mb-16">
             <h2 className="font-heading font-bold text-3xl md:text-5xl mb-4">
-              The <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">transformation</span> is real
+              The <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">transformation</span> is real
             </h2>
           </motion.div>
 
@@ -584,10 +584,10 @@ const InstagramAssist = () => {
               </ul>
             </motion.div>
 
-            <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} transition={{ delay: 0.1 }} className="glass rounded-2xl p-8 border-primary/30 glow-primary">
+            <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} transition={{ delay: 0.1 }} className="glass rounded-2xl p-8 border-rose-500/30 shadow-lg shadow-rose-500/10">
               <div className="flex items-center gap-2 mb-6">
-                <div className="w-6 h-6 rounded-full bg-primary/20 flex items-center justify-center">
-                  <CheckCircle2 className="h-4 w-4 text-accent" />
+                <div className="w-6 h-6 rounded-full bg-rose-500/20 flex items-center justify-center">
+                  <CheckCircle2 className="h-4 w-4 text-rose-500" />
                 </div>
                 <h3 className="font-heading font-bold text-lg">{beforeAfter.after.title}</h3>
               </div>
@@ -595,7 +595,7 @@ const InstagramAssist = () => {
               <ul className="space-y-4">
                 {beforeAfter.after.items.map((item) => (
                   <li key={item} className="flex items-start gap-3 text-sm text-foreground">
-                    <CheckCircle2 className="h-4 w-4 text-accent shrink-0 mt-0.5" />
+                    <CheckCircle2 className="h-4 w-4 text-rose-500 shrink-0 mt-0.5" />
                     {item}
                   </li>
                 ))}
@@ -610,7 +610,7 @@ const InstagramAssist = () => {
         <div className="container mx-auto px-4">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="text-center mb-12">
             <h2 className="font-heading font-bold text-3xl md:text-4xl mb-4">
-              Perfect for <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">every creator</span>
+              Perfect for <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">every creator</span>
             </h2>
           </motion.div>
           <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-6 max-w-5xl mx-auto">
@@ -624,8 +624,8 @@ const InstagramAssist = () => {
                 transition={{ delay: i * 0.1 }}
                 className="glass rounded-2xl p-6 text-center"
               >
-                <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center mx-auto mb-4">
-                  <p.icon className="h-6 w-6 text-accent" />
+                <div className="w-12 h-12 rounded-xl bg-rose-500/10 flex items-center justify-center mx-auto mb-4">
+                  <p.icon className="h-6 w-6 text-rose-500" />
                 </div>
                 <h3 className="font-heading font-bold text-sm mb-2">{p.title}</h3>
                 <p className="text-xs text-muted-foreground">{p.desc}</p>
@@ -641,7 +641,7 @@ const InstagramAssist = () => {
         <div className="relative container mx-auto px-4">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="text-center mb-12">
             <h2 className="font-heading font-bold text-3xl md:text-4xl mb-4">
-              Real results from <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">real creators</span>
+              Real results from <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">real creators</span>
             </h2>
           </motion.div>
           <div className="grid md:grid-cols-3 gap-6 max-w-5xl mx-auto">
@@ -657,7 +657,7 @@ const InstagramAssist = () => {
               >
                 <div className="flex items-center gap-1 mb-4">
                   {[...Array(5)].map((_, i) => (
-                    <Star key={i} className="h-4 w-4 fill-accent text-accent" />
+                    <Star key={i} className="h-4 w-4 fill-amber-400 text-amber-400" />
                   ))}
                 </div>
                 <p className="text-sm text-foreground leading-relaxed mb-4 italic">"{t.quote}"</p>
@@ -676,7 +676,7 @@ const InstagramAssist = () => {
         <div className="container mx-auto px-4">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="text-center mb-16">
             <h2 className="font-heading font-bold text-3xl md:text-5xl mb-4">
-              Simple <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">Instagram growth</span> pricing
+              Simple <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">Instagram growth</span> pricing
             </h2>
             <p className="text-muted-foreground max-w-xl mx-auto">
               Start free, upgrade when you're ready to dominate Instagram.
@@ -694,12 +694,12 @@ const InstagramAssist = () => {
                 transition={{ delay: i * 0.1 }}
                 className={`rounded-2xl p-8 flex flex-col ${
                   plan.highlighted
-                    ? "glass border-primary/50 glow-primary relative"
+                    ? "glass border-rose-500/50 shadow-xl shadow-rose-500/10 relative"
                     : "glass"
                 }`}
               >
                 {plan.highlighted && (
-                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-gradient-primary text-primary-foreground text-xs font-bold">
+                  <div className="absolute -top-3 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] text-white text-xs font-bold shadow-sm">
                     Most Popular
                   </div>
                 )}
@@ -713,7 +713,7 @@ const InstagramAssist = () => {
                   {plan.features.map((f) => (
                     <li key={f.text} className="flex items-center gap-3 text-sm">
                       {f.included ? (
-                        <CheckCircle2 className="h-4 w-4 text-accent shrink-0" />
+                        <CheckCircle2 className="h-4 w-4 text-rose-500 shrink-0" />
                       ) : (
                         <div className="w-4 h-4 rounded-full border border-muted-foreground/30 shrink-0" />
                       )}
@@ -726,7 +726,7 @@ const InstagramAssist = () => {
                 <button
                   className={`w-full py-3 rounded-xl font-bold text-sm transition-all ${
                     plan.highlighted
-                      ? "bg-gradient-primary text-primary-foreground glow-primary hover:scale-105"
+                      ? "bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] text-white shadow-md shadow-rose-500/25 hover:scale-105"
                       : "glass text-foreground hover:bg-secondary/80"
                   }`}
                 >
@@ -743,7 +743,7 @@ const InstagramAssist = () => {
         <div className="container mx-auto px-4 max-w-3xl">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="text-center mb-12">
             <h2 className="font-heading font-bold text-3xl md:text-4xl mb-4">
-              Frequently Asked <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">Questions</span>
+              Frequently Asked <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">Questions</span>
             </h2>
           </motion.div>
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="space-y-3">
@@ -764,13 +764,13 @@ const InstagramAssist = () => {
       <section className="py-20">
         <div className="container mx-auto px-4 text-center max-w-3xl">
           <motion.div variants={fadeUp} initial="hidden" whileInView="visible" viewport={{ once: true }} className="glass rounded-3xl p-12 md:p-16 relative overflow-hidden">
-            <div className="absolute inset-0 bg-gradient-primary opacity-10" />
+            <div className="absolute inset-0 bg-gradient-to-r from-[#f09433]/10 via-[#dc2743]/10 to-[#bc1888]/10" />
             <div className="relative z-10">
               <h2 className="font-heading font-black text-3xl md:text-5xl mb-4">
-                Grow Your <span className="bg-gradient-to-r from-purple-500 via-pink-500 to-orange-500 bg-clip-text text-transparent">Instagram</span> Today
+                Grow Your <span className="bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] bg-clip-text text-transparent">Instagram</span> Today
               </h2>
               <p className="text-muted-foreground mb-8 max-w-lg mx-auto">Join 800+ creators building stunning Instagram brands with AI.</p>
-              <Link to="/login" state={{ from: "/instagram-assist" }} className="inline-flex items-center gap-2 px-8 py-4 rounded-xl bg-gradient-primary text-primary-foreground font-bold glow-primary hover:scale-105 transition-transform">
+              <Link to="/login" state={{ from: "/instagram-assist" }} className="inline-flex items-center gap-2 px-8 py-4 rounded-xl bg-gradient-to-r from-[#f09433] via-[#dc2743] to-[#bc1888] text-white font-bold shadow-lg shadow-rose-500/25 hover:scale-105 transition-transform">
                 <Sparkles className="h-5 w-5" />
                 Get Started Free
               </Link>

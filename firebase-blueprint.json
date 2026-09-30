@@ -2,16 +2,28 @@
   "entities": {
     "Post": {
       "title": "Post",
-      "description": "A social media post.",
+      "description": "A social media post with scheduling and publishing details.",
       "type": "object",
       "properties": {
         "title": { "type": "string", "description": "The title of the post." },
         "content": { "type": "string", "description": "The content of the post." },
-        "platform": { "type": "string", "description": "The platform the post is for.", "enum": ["linkedin", "youtube", "instagram"] },
-        "status": { "type": "string", "description": "The status of the post.", "enum": ["draft", "approved", "scheduled"] },
+        "platform": { "type": "string", "description": "The platform the post is for.", "enum": ["linkedin", "youtube", "instagram", "x", "pinterest", "reddit"] },
+        "status": { "type": "string", "description": "The status of the post.", "enum": ["draft", "approved", "scheduled", "publishing", "published", "failed"] },
         "scheduledDate": { "type": "string", "format": "date-time", "description": "The scheduled date for the post." },
         "authorUID": { "type": "string", "description": "The UID of the author." },
-        "createdAt": { "type": "string", "format": "date-time", "description": "The creation date of the post." }
+        "createdAt": { "type": "string", "format": "date-time", "description": "The creation date of the post." },
+        "publishedAt": { "type": "string", "format": "date-time", "description": "The timestamp when the post was successfully published." },
+        "publishedUrl": { "type": "string", "description": "Live URL of the published post." },
+        "platformPostId": { "type": "string", "description": "Platform URN or Post ID." },
+        "errorMessage": { "type": "string", "description": "Failure error message if dispatch failed." },
+        "firstComment": { "type": "string", "description": "Automated first comment text." },
+        "autoFirstComment": { "type": "boolean", "description": "Whether to publish first comment." },
+        "profileName": { "type": "string", "description": "The profile name." },
+        "profileHeadline": { "type": "string", "description": "The profile headline." },
+        "profileAvatar": { "type": "string", "description": "The profile avatar URL." },
+        "profileHandle": { "type": "string", "description": "The profile handle." },
+        "tags": { "type": "array", "description": "List of tags." },
+        "mediaType": { "type": "string", "description": "Type of media attached." }
       },
       "required": ["title", "content", "platform", "status", "authorUID", "createdAt"]
     }

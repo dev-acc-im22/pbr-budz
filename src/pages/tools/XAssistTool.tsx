@@ -9,10 +9,44 @@ import {
 import { motion } from "framer-motion";
 import { useToast } from "@/components/ui/use-toast";
 import { generateXTweets, rewriteXTweet, simulateAlgorithm, generateXThread, optimizeXProfile, generateXReplies, repurposeToXThread } from "@/services/geminiService";
+import { GuidedScheduleModal } from "@/components/scheduling/GuidedScheduleModal";
+import { savePost } from "@/services/firebaseService";
+import { useNavigate } from "react-router-dom";
 
 const XAssistTool = () => {
   const { toast } = useToast();
+  const navigate = useNavigate();
   const [activeTab, setActiveTab] = useState("writer");
+
+  // Scheduler state
+  const [showGuidedScheduler, setShowGuidedScheduler] = useState(false);
+  const [schedulerContent, setSchedulerContent] = useState("");
+
+  const handleOpenScheduler = (content: string) => {
+    if (!content.trim()) return;
+    setSchedulerContent(content);
+    setShowGuidedScheduler(true);
+  };
+
+  const handleSaveDraftToCalendar = async (content: string) => {
+    if (!content.trim()) return;
+    try {
+      await savePost({
+        title: content.slice(0, 50) + (content.length > 50 ? "..." : ""),
+        content: content,
+        platform: "x",
+        status: "draft",
+        tags: ["X Assist"],
+      });
+      toast({
+        title: "Saved to Content Calendar!",
+        description: "Your tweet is stored in drafts and ready to schedule.",
+      });
+    } catch (err) {
+      console.error(err);
+      toast({ title: "Failed to save draft", variant: "destructive" });
+    }
+  };
   
   // Writer State
   const [tweetTopic, setTweetTopic] = useState("");
@@ -191,15 +225,24 @@ const XAssistTool = () => {
                     <div key={i} className="p-4 rounded-xl bg-background/50 border border-border hover:border-primary/30 transition-colors group">
                       <div className="flex justify-between items-center mb-2">
                         <span className="text-xs font-bold text-primary bg-primary/10 px-2 py-1 rounded-md">{tweet.type}</span>
-                        <button 
-                          onClick={() => {
-                            setEditorText(tweet.text);
-                            toast({ title: "Moved to Editor", description: "You can now edit or rewrite this tweet." });
-                          }}
-                          className="opacity-0 group-hover:opacity-100 text-xs text-muted-foreground hover:text-foreground transition-all flex items-center gap-1"
-                        >
-                          <PenTool className="w-3 h-3" /> Edit
-                        </button>
+                        <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1.5">
+                          <button
+                            onClick={() => handleSaveDraftToCalendar(tweet.text)}
+                            className="text-xs text-muted-foreground hover:text-primary transition-all flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-primary/10"
+                            title="Save as draft to Content Calendar"
+                          >
+                            <Calendar className="w-3 h-3" /> Save Draft
+                          </button>
+                          <button 
+                            onClick={() => {
+                              setEditorText(tweet.text);
+                              toast({ title: "Moved to Editor", description: "You can now edit or rewrite this tweet." });
+                            }}
+                            className="text-xs text-muted-foreground hover:text-foreground transition-all flex items-center gap-1 px-1.5 py-0.5 rounded hover:bg-muted"
+                          >
+                            <PenTool className="w-3 h-3" /> Edit
+                          </button>
+                        </div>
                       </div>
                       <p className="text-sm">{tweet.text}</p>
                     </div>
@@ -233,14 +276,22 @@ const XAssistTool = () => {
                     placeholder="Paste a draft here to rewrite, or edit a generated tweet..."
                   />
                 </div>
-                <div className="flex justify-end mt-3">
+                <div className="flex justify-end gap-2.5 mt-3">
+                  <button 
+                    onClick={() => handleOpenScheduler(editorText)}
+                    disabled={!editorText}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition-all shadow-sm disabled:opacity-50"
+                  >
+                    <Calendar className="h-4 w-4" />
+                    Schedule in Calendar
+                  </button>
                   <button 
                     onClick={() => {
                       navigator.clipboard.writeText(editorText);
                       toast({ title: "Copied!", description: "Tweet copied to clipboard." });
                     }}
                     disabled={!editorText}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-primary text-white text-sm font-medium hover:bg-primary/80 transition-colors disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-secondary text-foreground text-sm font-medium hover:bg-secondary/80 transition-colors disabled:opacity-50"
                   >
                     <Copy className="h-4 w-4" />
                     Copy Tweet
@@ -621,7 +672,7 @@ const XAssistTool = () => {
     <div className="theme-twitter min-h-screen bg-background flex flex-col">
       <Navbar />
       
-      <div className="flex-1 flex pt-16">
+      <div className="flex-1 flex pt-20">
         {/* Sidebar */}
         <aside className="w-72 border-r border-border/50 bg-card/30 hidden md:flex flex-col shrink-0">
           <div className="p-6">
@@ -655,16 +706,6 @@ const XAssistTool = () => {
               ))}
             </nav>
           </div>
-          
-          <div className="mt-auto p-6">
-            <div className="glass p-4 rounded-xl border border-primary/20 bg-primary/5">
-              <h4 className="font-bold text-sm mb-1">Pro Plan Active</h4>
-              <p className="text-xs text-muted-foreground mb-3">Unlimited AI Generations</p>
-              <div className="w-full bg-background rounded-full h-1.5 mb-1">
-                <div className="bg-primary h-1.5 rounded-full w-full"></div>
-              </div>
-            </div>
-          </div>
         </aside>
 
         {/* Main Content */}
@@ -674,6 +715,22 @@ const XAssistTool = () => {
           </div>
         </main>
       </div>
+
+      {/* Guided Multi-Step Scheduler Modal */}
+      <GuidedScheduleModal
+        isOpen={showGuidedScheduler}
+        onClose={() => setShowGuidedScheduler(false)}
+        initialPlatform="x"
+        initialContent={schedulerContent}
+        initialStep={2} // Direct to Date selection
+        onScheduled={() => {
+          setShowGuidedScheduler(false);
+          toast({
+            title: "Scheduled Successfully!",
+            description: "Your post is queued in the Content Calendar.",
+          });
+        }}
+      />
     </div>
   );
 };

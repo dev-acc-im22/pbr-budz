@@ -69,7 +69,7 @@ const coreFeatures = [
 const howItWorks = [
   { step: "01", title: "Give it something to work with", desc: "Type a topic, paste a link, or start a Postcast conversation." },
   { step: "02", title: "AI writes in your voice", desc: "Content DNA matches your tone and perspective. You get a polished draft, not a generic template." },
-  { step: "03", title: "Publish or schedule", desc: "Post to LinkedIn instantly, schedule for peak times, or queue with a first comment ready." },
+  { step: "03", title: "Publish or schedule", desc: "Post to LinkedIn directly, schedule for peak engagement windows, or manage queue slots." },
 ];
 
 /* Kleo-inspired Create/Discover/Think workflow */
@@ -118,7 +118,7 @@ const visualFeatures = [
       <div className="bg-white rounded-xl shadow-lg w-full max-w-[300px] p-4 mx-auto">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2">
-            <div className="w-5 h-5 text-indigo-500"><Sparkles className="w-full h-full" /></div>
+            <div className="w-5 h-5 text-[#5A54F9]"><Sparkles className="w-full h-full" /></div>
             <span className="text-sm font-bold text-slate-800">Repurpose Content</span>
           </div>
           <div className="border border-slate-200 text-slate-600 text-[10px] px-2 py-1 rounded-md flex items-center gap-1 font-medium">
@@ -141,8 +141,8 @@ const visualFeatures = [
               <div className="text-[9px] text-slate-500">Share a link to a blog post and generate a post from it</div>
             </div>
           </div>
-          <div className="flex items-center gap-3 p-2.5 border border-indigo-500 rounded-lg bg-indigo-50/50">
-            <div className="w-4 h-4 text-indigo-500"><FileText className="w-full h-full" /></div>
+          <div className="flex items-center gap-3 p-2.5 border border-[#5A54F9] rounded-lg bg-[#5A54F9]/5">
+            <div className="w-4 h-4 text-[#5A54F9]"><FileText className="w-full h-full" /></div>
             <div>
               <div className="text-[11px] font-bold text-slate-800">Generate a post from a PDF</div>
               <div className="text-[9px] text-slate-500">Upload a PDF and generate a post from it</div>
@@ -165,11 +165,11 @@ const visualFeatures = [
           </div>
         </div>
         <div className="text-[10px] text-slate-500 mb-3">Turn your voice notes into engaging LinkedIn content.</div>
-        <div className="border border-indigo-200 rounded-lg p-3 mb-3 bg-white shadow-sm">
+        <div className="border border-[#5A54F9]/20 rounded-lg p-3 mb-3 bg-white shadow-sm">
           <div className="flex items-center justify-between mb-3">
             <div className="flex items-center gap-2">
               <span className="text-xs font-bold text-slate-800">New Voice Note</span>
-              <span className="text-[9px] text-indigo-600 bg-indigo-100 px-2 py-0.5 rounded-full font-medium">Speaking...</span>
+              <span className="text-[9px] text-[#5A54F9] bg-[#5A54F9]/10 px-2 py-0.5 rounded-full font-medium">Speaking...</span>
             </div>
             <XIcon className="w-3 h-3 text-slate-400" />
           </div>
@@ -182,8 +182,8 @@ const visualFeatures = [
         <div className="flex items-center gap-2 text-[10px] text-slate-500 mb-3 font-medium">
           <Sparkles className="w-3 h-3 text-slate-400" /> Transcript Is Ready...
         </div>
-        <div className="flex items-center gap-3 p-3 border border-indigo-500 rounded-lg bg-white shadow-sm mb-3">
-          <div className="w-8 h-8 text-white bg-indigo-600 rounded-md p-1.5 flex items-center justify-center"><Brain className="w-full h-full" /></div>
+        <div className="flex items-center gap-3 p-3 border border-[#5A54F9] rounded-lg bg-white shadow-sm mb-3">
+          <div className="w-8 h-8 text-white bg-[#5A54F9] rounded-md p-1.5 flex items-center justify-center"><Brain className="w-full h-full" /></div>
           <div>
             <div className="text-xs font-bold text-slate-800">Content DNA Active</div>
             <div className="text-[9px] text-slate-500">Your unique writing style is being applied.</div>
@@ -235,12 +235,12 @@ const visualFeatures = [
             </div>
           </div>
           <div className="w-24 h-32 bg-[#4f46e5] rounded-lg p-3 flex flex-col justify-between shrink-0 relative overflow-hidden">
-            <div className="absolute top-0 left-0 w-full h-1 bg-purple-500"></div>
+            <div className="absolute top-0 left-0 w-full h-1 bg-[#5A54F9]"></div>
             <div className="text-[10px] font-black text-white leading-tight mt-2">CONTENT PLAN STRATEGY</div>
             <div className="flex justify-between items-center">
               <div className="flex items-center gap-1">
-                <div className="w-3 h-3 rounded-full bg-indigo-300"></div>
-                <span className="text-[6px] text-indigo-200">LOKI BRIGHT</span>
+                <div className="w-3 h-3 rounded-full bg-[#5A54F9]/30"></div>
+                <span className="text-[6px] text-[#5A54F9]/50">LOKI BRIGHT</span>
               </div>
               <div className="w-4 h-4 rounded-full bg-white/20 flex items-center justify-center"><ArrowRight className="w-2 h-2 text-white" /></div>
             </div>
@@ -383,54 +383,49 @@ const visualFeatures = [
     )
   },
   {
-    title: "Schedule First Comment",
-    link: "/tools/schedule-first-comment",
-    desc: "Auto-publish a follow-up comment the moment your post goes live. Add CTAs, hashtags, or context that drives clicks.",
+    title: "Algorithm Simulator",
+    link: "/linkedin-assist",
+    desc: "Predict engagement velocity before posting. Measure dwell time potential, formatting readability, and viral hook rating.",
     mockup: (
       <div className="bg-white rounded-xl shadow-lg w-full max-w-[300px] p-4 mx-auto">
-        <div className="border border-slate-200 rounded-lg p-3 mb-4 bg-slate-50 shadow-sm">
-          <div className="flex items-center justify-between border-b border-slate-200 pb-2 mb-2">
-            <div className="flex items-center gap-1.5 text-[10px] font-medium text-slate-600">
-              <div className="bg-primary/10 p-0.5 rounded-full"><ThumbsUp className="w-3 h-3 text-primary" /></div> You and 1 others
-            </div>
-            <div className="text-[10px] text-slate-500 hover:underline cursor-pointer">0 Comments</div>
-          </div>
-          <div className="flex justify-between px-2">
-            <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600"><ThumbsUp className="w-3.5 h-3.5" /> Like</div>
-            <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600"><MessageSquare className="w-3.5 h-3.5" /> Comment</div>
-            <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600"><Share2 className="w-3.5 h-3.5" /> Share</div>
-            <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-600"><Send className="w-3.5 h-3.5" /> Send</div>
-          </div>
-        </div>
-        
-        <div className="border border-slate-200 rounded-lg p-4 shadow-sm">
-          <div className="flex items-center justify-between mb-1.5">
-            <span className="text-xs font-bold text-slate-800">Schedule Comments On Your Post</span>
-            <XIcon className="w-3 h-3 text-slate-400" />
-          </div>
-          <div className="text-[10px] text-slate-500 mb-4">Expand or plug your offerings in the comments</div>
-          
-          <div className="flex items-center gap-3 mb-4">
-            <div className="w-8 h-4 bg-green-500 rounded-full relative shadow-inner">
-              <div className="w-3 h-3 bg-white rounded-full absolute right-[2px] top-[2px] shadow-sm"></div>
+        <div className="border border-slate-200 rounded-lg p-3 mb-3 bg-slate-50 shadow-sm flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-8 h-8 rounded-lg bg-[#0A66C2]/10 text-[#0A66C2] flex items-center justify-center font-bold">
+              <Target className="w-4 h-4" />
             </div>
             <div>
-              <div className="text-[10px] font-bold text-slate-800">Auto-plug</div>
-              <div className="text-[8px] text-slate-500">Reply automatically to your post if it gets great engagement.</div>
+              <div className="text-xs font-bold text-slate-800">Virality Score</div>
+              <div className="text-[10px] text-slate-500">Based on 12k+ top posts</div>
             </div>
           </div>
-          
-          <div className="border border-slate-200 rounded-lg p-3 bg-slate-50">
-            <div className="flex justify-between items-center mb-2">
-              <span className="text-[10px] font-bold text-slate-700">Comment #1</span>
-              <span className="text-[10px] font-bold text-primary cursor-pointer">+ Pick Auto-plug Comment</span>
-            </div>
-            <div className="bg-white border border-slate-200 rounded-md p-2 text-[10px] text-slate-400 mb-3 h-10 shadow-inner">
-              Add your comment here...
-            </div>
-            <div className="flex items-center gap-1.5 text-[8px] font-bold text-green-700 bg-green-100 px-2 py-1 rounded-md w-fit">
-              <CheckCircle2 className="w-3 h-3" /> You're the first to comment on this post!
-            </div>
+          <span className="text-sm font-extrabold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
+            94/100
+          </span>
+        </div>
+
+        <div className="space-y-2 border border-slate-200 rounded-lg p-3 bg-white">
+          <div className="flex justify-between text-[11px]">
+            <span className="text-slate-600 font-medium">Hook Quality</span>
+            <span className="font-bold text-emerald-600">Excellent (98%)</span>
+          </div>
+          <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+            <div className="bg-emerald-500 h-1.5 rounded-full w-[98%]" />
+          </div>
+
+          <div className="flex justify-between text-[11px] pt-1">
+            <span className="text-slate-600 font-medium">Dwell Time Potential</span>
+            <span className="font-bold text-blue-600">High (89%)</span>
+          </div>
+          <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+            <div className="bg-[#0A66C2] h-1.5 rounded-full w-[89%]" />
+          </div>
+
+          <div className="flex justify-between text-[11px] pt-1">
+            <span className="text-slate-600 font-medium">Formatting Scannability</span>
+            <span className="font-bold text-indigo-600">Optimal (92%)</span>
+          </div>
+          <div className="w-full bg-slate-100 rounded-full h-1.5 overflow-hidden">
+            <div className="bg-indigo-500 h-1.5 rounded-full w-[92%]" />
           </div>
         </div>
       </div>
@@ -607,7 +602,7 @@ const LinkedInAssist = () => {
   const [activeWorkflowTab, setActiveWorkflowTab] = useState(0);
   const { isAuthenticated, isMockMode } = useAuth();
 
-  if (isAuthenticated || isMockMode || import.meta.env.VITE_USE_MOCK_DATA === 'true') {
+  if (isAuthenticated) {
     return <LinkedInAssistTool />;
   }
 

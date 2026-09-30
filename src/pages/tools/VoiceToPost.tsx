@@ -253,7 +253,7 @@ const VoiceToPost = () => {
               <div className="bg-card border border-border/50 rounded-xl p-6 flex flex-col shadow-sm">
                 <div className="flex items-center justify-between mb-6">
                   <h3 className="font-bold text-lg flex items-center gap-2">
-                    <Sparkles className="w-5 h-5 text-indigo-500" />
+                    <Sparkles className="w-5 h-5 text-[#5A54F9]" />
                     2. Review Post
                   </h3>
                   {post && (
