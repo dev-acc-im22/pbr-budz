@@ -1,3 +1,4 @@
+import axios from "axios";
 import { PlatformPublisher, PublishPayload, PublishResult, PlatformCredentials } from "./types.js";
 
 export class RedditPublisher implements PlatformPublisher {
@@ -13,7 +14,7 @@ export class RedditPublisher implements PlatformPublisher {
   }
 
   async verifyCredentials(customCreds?: PlatformCredentials) {
-    const { isSandbox } = this.getEffectiveCredentials(customCreds);
+    const { token, isSandbox } = this.getEffectiveCredentials(customCreds);
 
     if (isSandbox) {
       return {
@@ -27,14 +28,42 @@ export class RedditPublisher implements PlatformPublisher {
       };
     }
 
-    return {
-      valid: true,
-      message: "Reddit OAuth connected.",
-      accountDetails: {
-        id: "reddit_live_user",
-        name: "Verified Reddit Account",
-      },
-    };
+    if (!token) {
+      return {
+        valid: false,
+        message: "No Reddit OAuth Access Token provided.",
+      };
+    }
+
+    try {
+      const response = await axios.get("https://oauth.reddit.com/api/v1/me", {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "User-Agent": "BrandPilotAI/1.0",
+        },
+        timeout: 8000,
+      });
+
+      const user = response.data;
+      const username = user?.name ? `u/${user.name}` : "u/reddit_user";
+      return {
+        valid: true,
+        message: `Connected to Reddit as ${username}!`,
+        accountDetails: {
+          id: user?.id,
+          name: username,
+          avatarUrl: user?.icon_img,
+          urn: username,
+        },
+      };
+    } catch (error: unknown) {
+      const axiosErr = error as { response?: { data?: { message?: string } }; message?: string };
+      const msg = axiosErr.response?.data?.message || axiosErr.message || "Failed to verify Reddit OAuth token";
+      return {
+        valid: false,
+        message: `Reddit API error: ${msg}`,
+      };
+    }
   }
 
   async publish(payload: PublishPayload, customCreds?: PlatformCredentials): Promise<PublishResult> {

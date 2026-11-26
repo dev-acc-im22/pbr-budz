@@ -8,10 +8,22 @@ interface LoginScreenProps {
 }
 
 const LoginScreen = ({ initialMode }: LoginScreenProps) => {
-  const { login, setMockMode } = useAuth();
+  const { login, setMockMode, isAuthenticated } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
-  const from = location.state?.from || "/";
+
+  // If the user is already authenticated, send them straight to the main pillar page
+  useEffect(() => {
+    if (isAuthenticated && (
+      location.pathname === "/login" ||
+      location.pathname === "/signin" ||
+      location.pathname === "/sign-in" ||
+      location.pathname === "/signup" ||
+      location.pathname === "/create-account"
+    )) {
+      navigate("/", { replace: true });
+    }
+  }, [isAuthenticated, location.pathname, navigate]);
 
   // Determine mode from prop, query parameter or pathname
   const [mode, setMode] = useState<"signup" | "signin">(() => {
@@ -48,7 +60,7 @@ const LoginScreen = ({ initialMode }: LoginScreenProps) => {
         provider: "google",
       });
       setIsLoadingGoogle(false);
-      navigate(from);
+      navigate("/");
     }, 450);
   };
 
@@ -77,13 +89,13 @@ const LoginScreen = ({ initialMode }: LoginScreenProps) => {
         provider: "email",
       });
       setIsVerifying(false);
-      navigate(from);
+      navigate("/");
     }, 400);
   };
 
   const handleGhostMode = () => {
     setMockMode(true);
-    navigate(from);
+    navigate("/");
   };
 
   const isEmailValid = email.trim().length > 3 && email.includes("@");

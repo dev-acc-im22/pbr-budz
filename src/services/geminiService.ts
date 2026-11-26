@@ -2026,3 +2026,194 @@ export const remixEvergreenPost = async (params: {
   return fallback;
 };
 
+export const generateFirstComment = async (postContent: string): Promise<string> => {
+  const fallback = "P.S. If you want to dive deeper into how we scale creator workflows across 6 channels without burnout, grab our free growth playbook here: https://brandpilot.ai/playbook";
+  
+  try {
+    const ai = getAi();
+    if (!ai) {
+      return fallback;
+    }
+    const response = await ai.models.generateContent({
+      model: "gemini-3-flash-preview",
+      contents: `You are an expert social media growth architect. Write a high-converting, value-adding 'first comment' for the following post:\n\n"${postContent}"\n\nRequirements:\n- Add valuable context, a gentle resource link or newsletter CTA, or a question that sparks discussion.\n- Sound genuine, authoritative, and friendly.\n- Keep it under 200 characters.\n- Do NOT sound overly promotional or spammy.`,
+    });
+    return response.text?.trim() || fallback;
+  } catch (err) {
+    console.warn("generateFirstComment fallback applied:", err);
+    return fallback;
+  }
+};
+
+export interface RepurposeTargetRequest {
+  platform: string;
+  postTypeId: string;
+  postTypeLabel: string;
+}
+
+export interface RepurposedPlatformDraft {
+  platform: string;
+  postTypeId: string;
+  postTypeLabel: string;
+  title: string;
+  content: string;
+  tweets?: string[];
+  formatNote: string;
+}
+
+export const repurposeForPlatforms = async (params: {
+  sourceTitle: string;
+  sourceContent: string;
+  sourcePlatform: string;
+  targets: RepurposeTargetRequest[];
+}): Promise<RepurposedPlatformDraft[]> => {
+  const { sourceTitle, sourceContent, targets } = params;
+  const sentences = sourceContent
+    .replace(/\n+/g, " ")
+    .split(/(?<!\b\d+)(?<=[.!?])\s+/)
+    .map((s) => s.trim())
+    .filter((s) => s.length > 8);
+
+  const fallback: RepurposedPlatformDraft[] = targets.map((t) => {
+    const firstHook = sentences[0] || sourceTitle;
+    const points = sentences.slice(0, 4);
+
+    if (t.platform === "x" && t.postTypeId === "thread_tweet") {
+      const chunks = sentences.slice(0, 4);
+      const total = Math.max(3, chunks.length + 2);
+      const tweets = [
+        `1/${total} ${sourceTitle}\n\n${(chunks[0] || sourceContent).slice(0, 190)} 🧵👇`,
+        ...chunks.slice(1).map((c, idx) => `${idx + 2}/${total} ${c.slice(0, 260)}`),
+        `${total}/${total} Bookmark this breakdown & reply with your takeaway below.`,
+      ].map((tw, idx, arr) => tw.replace(/^\d+\/\d+/, `${idx + 1}/${arr.length}`));
+      return {
+        platform: t.platform,
+        postTypeId: t.postTypeId,
+        postTypeLabel: t.postTypeLabel,
+        title: `${sourceTitle} (X Thread)`,
+        content: tweets.join("\n\n"),
+        tweets,
+        formatNote: `${tweets.length}-part X thread · Each tweet ≤ 280 chars`,
+      };
+    }
+
+    if (t.platform === "x") {
+      const prefix = t.postTypeId === "hot_take" ? `Hot take: ${firstHook}` : `${firstHook}`;
+      const single = prefix.length > 275 ? prefix.slice(0, 272).trim() + "…" : prefix;
+      return {
+        platform: t.platform,
+        postTypeId: t.postTypeId,
+        postTypeLabel: t.postTypeLabel,
+        title: `${sourceTitle} (X Post)`,
+        content: single,
+        tweets: [single],
+        formatNote: `${t.postTypeLabel} · ${single.length}/280 chars`,
+      };
+    }
+
+    if (t.platform === "instagram" && t.postTypeId === "carousel_slides") {
+      const slides = [
+        `SLIDE 1 (Cover): ${sourceTitle.toUpperCase()}`,
+        ...points.map((p, i) => `SLIDE ${i + 2}: ${p}`),
+        `FINAL SLIDE (CTA): Save this & share with your team!`,
+      ].join("\n\n");
+      return {
+        platform: t.platform,
+        postTypeId: t.postTypeId,
+        postTypeLabel: t.postTypeLabel,
+        title: `${sourceTitle} (IG Carousel)`,
+        content: slides,
+        formatNote: "Instagram swipeable carousel slide deck",
+      };
+    }
+
+    if (t.platform === "instagram" && t.postTypeId === "reel_script") {
+      const script = `[HOOK 0-3s]\n"${firstHook}"\n\n[BODY 3-30s]\n${points.slice(0, 3).map((p, i) => `Point ${i + 1}: ${p}`).join("\n")}\n\n[CTA 30-40s]\n"Save & comment 'GUIDE' for the full checklist!"`;
+      return {
+        platform: t.platform,
+        postTypeId: t.postTypeId,
+        postTypeLabel: t.postTypeLabel,
+        title: `${sourceTitle} (Reel Script)`,
+        content: script,
+        formatNote: "Spoken 35s Instagram Reel script",
+      };
+    }
+
+    if (t.platform === "instagram") {
+      return {
+        platform: t.platform,
+        postTypeId: t.postTypeId,
+        postTypeLabel: t.postTypeLabel,
+        title: `${sourceTitle} (IG Caption)`,
+        content: `${firstHook}\n\n${points.slice(1).map((p) => `✨ ${p}`).join("\n")}\n\nSave this for later 👇\n\n#CreatorGrowth #ContentStrategy #MarketingTips`,
+        formatNote: "Instagram caption + niche hashtags",
+      };
+    }
+
+    if (t.platform === "pinterest") {
+      const rawPin = t.postTypeId === "graphic_pin"
+        ? `${sourceTitle} Checklist: ${points.slice(0, 3).map((p, i) => `${i + 1}. ${p}`).join(" ")}`
+        : `${sourceTitle} — ${firstHook} Save this SEO Pin for your workflow.`;
+      const pin = rawPin.length > 490 ? rawPin.slice(0, 487).trim() + "…" : rawPin;
+      return {
+        platform: t.platform,
+        postTypeId: t.postTypeId,
+        postTypeLabel: t.postTypeLabel,
+        title: sourceTitle,
+        content: pin,
+        formatNote: `${t.postTypeLabel} (${pin.length}/500 chars)`,
+      };
+    }
+
+    if (t.platform === "reddit") {
+      const content = t.postTypeId === "case_study"
+        ? `**Context**\n${firstHook}\n\n**What We Tested**\n${points.map((p, i) => `${i + 1}. ${p}`).join("\n")}\n\nHappy to share exact numbers or answer questions below.`
+        : `TL;DR: ${firstHook}\n\n${points.map((p) => `- ${p}`).join("\n")}\n\nHow are others approaching this?`;
+      return {
+        platform: t.platform,
+        postTypeId: t.postTypeId,
+        postTypeLabel: t.postTypeLabel,
+        title: t.postTypeId === "case_study" ? `[Case Study] ${sourceTitle}` : sourceTitle,
+        content,
+        formatNote: `${t.postTypeLabel} Markdown format`,
+      };
+    }
+
+    if (t.platform === "youtube") {
+      return {
+        platform: t.platform,
+        postTypeId: "community_post",
+        postTypeLabel: t.postTypeLabel || "Community Post",
+        title: sourceTitle,
+        content: `${sourceTitle}\n\n${firstHook}\n\n${points.slice(0, 3).map((p) => `• ${p}`).join("\n")}\n\nDrop a comment—which takeaway stood out most?`,
+        formatNote: "YouTube Community Tab post + engagement prompt",
+      };
+    }
+
+    return {
+      platform: t.platform,
+      postTypeId: t.postTypeId,
+      postTypeLabel: t.postTypeLabel,
+      title: sourceTitle,
+      content: sourceContent,
+      formatNote: `${t.postTypeLabel} adaptation`,
+    };
+  });
+
+  try {
+    const result = await callServerGemini<RepurposedPlatformDraft[]>(
+      "repurposeForPlatforms",
+      params,
+      fallback
+    );
+    if (Array.isArray(result) && result.length > 0) {
+      return result;
+    }
+  } catch (err) {
+    console.warn("[geminiService] repurposeForPlatforms error, using fallback:", err);
+  }
+
+  return fallback;
+};
+
+

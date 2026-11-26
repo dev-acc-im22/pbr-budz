@@ -1,11 +1,88 @@
 import { initializeApp, getApps } from 'firebase/app';
-import { getFirestore, collection, addDoc, query, where, getDocs, Timestamp, doc, updateDoc, onSnapshot, setDoc, deleteDoc } from 'firebase/firestore';
+import {
+  getFirestore,
+  collection,
+  addDoc,
+  query,
+  where,
+  getDocs,
+  Timestamp,
+  doc,
+  updateDoc,
+  onSnapshot,
+  setDoc,
+  deleteDoc,
+  getDocFromServer,
+} from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = getApps().length === 0 ? initializeApp(firebaseConfig) : getApps()[0];
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+
+export enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+export interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+export function handleFirestoreError(
+  error: unknown,
+  operationType: OperationType,
+  path: string | null
+): never {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo:
+        auth.currentUser?.providerData?.map((provider) => ({
+          providerId: provider.providerId,
+          email: provider.email,
+        })) || [],
+    },
+    operationType,
+    path,
+  };
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
+  throw new Error(JSON.stringify(errInfo));
+}
+
+async function testConnection() {
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Please check your Firebase configuration.');
+    }
+  }
+}
+void testConnection();
 
 export interface UserSettings {
   timezone: string;
@@ -40,6 +117,7 @@ export interface Post {
 
 const LOCAL_STORAGE_POSTS_KEY = 'brandpilot_local_posts';
 const LOCAL_STORAGE_SETTINGS_KEY = 'brandpilot_user_settings';
+const LOCAL_STORAGE_DEMO_CONTENT_KEY = 'brandpilot_demo_content_enabled';
 
 const notifyLocalChange = () => {
   window.dispatchEvent(new Event('brandpilot_posts_updated'));
@@ -133,18 +211,40 @@ const DEFAULT_BRANDPILOT_POSTS: Post[] = [
   },
 ];
 
+const DEMO_POST_IDS = new Set(DEFAULT_BRANDPILOT_POSTS.map((p) => p.id as string));
+
+export const isDemoContentEnabled = (): boolean => {
+  try {
+    const stored = localStorage.getItem(LOCAL_STORAGE_DEMO_CONTENT_KEY);
+    if (stored === 'true') return true;
+    if (stored === 'false') return false;
+    // Legacy check: if posts exist without demo items, treat as false; otherwise true
+    const rawPosts = localStorage.getItem(LOCAL_STORAGE_POSTS_KEY);
+    if (!rawPosts) return true;
+    const parsed = JSON.parse(rawPosts);
+    if (Array.isArray(parsed)) {
+      return parsed.some((p: Record<string, unknown>) => typeof p.id === 'string' && DEMO_POST_IDS.has(p.id));
+    }
+  } catch {
+    return true;
+  }
+  return true;
+};
+
 const getLocalPosts = (): Post[] => {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_POSTS_KEY);
     if (!raw) {
-      // Seed default sample creations so user has rich content to schedule immediately
-      localStorage.setItem(LOCAL_STORAGE_POSTS_KEY, JSON.stringify(DEFAULT_BRANDPILOT_POSTS));
-      return DEFAULT_BRANDPILOT_POSTS;
+      if (isDemoContentEnabled()) {
+        localStorage.setItem(LOCAL_STORAGE_POSTS_KEY, JSON.stringify(DEFAULT_BRANDPILOT_POSTS));
+        return DEFAULT_BRANDPILOT_POSTS;
+      }
+      localStorage.setItem(LOCAL_STORAGE_POSTS_KEY, JSON.stringify([]));
+      return [];
     }
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0) {
-      localStorage.setItem(LOCAL_STORAGE_POSTS_KEY, JSON.stringify(DEFAULT_BRANDPILOT_POSTS));
-      return DEFAULT_BRANDPILOT_POSTS;
+    if (!Array.isArray(parsed)) {
+      return [];
     }
     return parsed.map((p: Record<string, unknown>) => ({
       ...p,
@@ -153,7 +253,7 @@ const getLocalPosts = (): Post[] => {
     })) as Post[];
   } catch (e) {
     console.error('Failed to parse local posts:', e);
-    return DEFAULT_BRANDPILOT_POSTS;
+    return [];
   }
 };
 
@@ -354,16 +454,27 @@ export const subscribeToPosts = (
   status: 'draft' | 'approved' | 'scheduled' | 'published',
   callback: (posts: Post[]) => void
 ) => {
-  const updateFromLocal = () => {
-    const posts = getLocalPosts().filter((p) => p.status === status);
-    callback(posts);
+  let firestorePosts: Post[] | null = null;
+
+  const emitCombined = () => {
+    const localMatching = getLocalPosts().filter((p) => p.status === status);
+    if (firestorePosts === null) {
+      callback(localMatching);
+      return;
+    }
+    const demoExtras = isDemoContentEnabled()
+      ? localMatching.filter((p) => p.id && DEMO_POST_IDS.has(p.id))
+      : [];
+    const seen = new Set(firestorePosts.map((p) => p.id));
+    const merged = [...firestorePosts, ...demoExtras.filter((d) => !seen.has(d.id))];
+    callback(merged);
   };
 
   // Initial call
-  updateFromLocal();
+  emitCombined();
 
   const handleCustomEvent = () => {
-    updateFromLocal();
+    emitCombined();
   };
 
   window.addEventListener('brandpilot_posts_updated', handleCustomEvent);
@@ -380,15 +491,21 @@ export const subscribeToPosts = (
         where('status', '==', status)
       );
 
-      unsubscribeFirestore = onSnapshot(q, (querySnapshot) => {
-        const posts = querySnapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-          createdAt: docSnap.data().createdAt?.toDate ? docSnap.data().createdAt.toDate() : new Date(),
-          scheduledDate: docSnap.data().scheduledDate?.toDate ? docSnap.data().scheduledDate.toDate() : null,
-        })) as Post[];
-        callback(posts);
-      });
+      unsubscribeFirestore = onSnapshot(
+        q,
+        (querySnapshot) => {
+          firestorePosts = querySnapshot.docs.map((docSnap) => ({
+            id: docSnap.id,
+            ...docSnap.data(),
+            createdAt: docSnap.data().createdAt?.toDate ? docSnap.data().createdAt.toDate() : new Date(),
+            scheduledDate: docSnap.data().scheduledDate?.toDate ? docSnap.data().scheduledDate.toDate() : null,
+          })) as Post[];
+          emitCombined();
+        },
+        (error) => {
+          console.warn('Firestore posts snapshot error:', error.message);
+        }
+      );
     } catch (err) {
       console.warn('Firestore onSnapshot error, using local listener:', err);
     }
@@ -404,14 +521,25 @@ export const subscribeToPosts = (
 };
 
 export const subscribeToAllPosts = (callback: (posts: Post[]) => void) => {
-  const updateFromLocal = () => {
-    callback(getLocalPosts());
+  let firestorePosts: Post[] | null = null;
+
+  const emitCombined = () => {
+    const localPosts = getLocalPosts();
+    if (firestorePosts === null) {
+      callback(localPosts);
+      return;
+    }
+    const demoExtras = isDemoContentEnabled()
+      ? localPosts.filter((p) => p.id && DEMO_POST_IDS.has(p.id))
+      : [];
+    const seen = new Set(firestorePosts.map((p) => p.id));
+    callback([...firestorePosts, ...demoExtras.filter((d) => !seen.has(d.id))]);
   };
 
-  updateFromLocal();
+  emitCombined();
 
   const handleCustomEvent = () => {
-    updateFromLocal();
+    emitCombined();
   };
 
   window.addEventListener('brandpilot_posts_updated', handleCustomEvent);
@@ -427,16 +555,22 @@ export const subscribeToAllPosts = (callback: (posts: Post[]) => void) => {
         where('authorUID', '==', user.uid)
       );
 
-      unsubscribeFirestore = onSnapshot(q, (querySnapshot) => {
-        const posts = querySnapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...docSnap.data(),
-          createdAt: docSnap.data().createdAt?.toDate ? docSnap.data().createdAt.toDate() : new Date(),
-          scheduledDate: docSnap.data().scheduledDate?.toDate ? docSnap.data().scheduledDate.toDate() : null,
-          publishedAt: docSnap.data().publishedAt?.toDate ? docSnap.data().publishedAt.toDate() : null,
-        })) as Post[];
-        callback(posts);
-      });
+      unsubscribeFirestore = onSnapshot(
+        q,
+        (querySnapshot) => {
+          firestorePosts = querySnapshot.docs.map((docSnap) => ({
+            id: docSnap.id,
+            ...docSnap.data(),
+            createdAt: docSnap.data().createdAt?.toDate ? docSnap.data().createdAt.toDate() : new Date(),
+            scheduledDate: docSnap.data().scheduledDate?.toDate ? docSnap.data().scheduledDate.toDate() : null,
+            publishedAt: docSnap.data().publishedAt?.toDate ? docSnap.data().publishedAt.toDate() : null,
+          })) as Post[];
+          emitCombined();
+        },
+        (error) => {
+          console.warn('Firestore all-posts snapshot error:', error.message);
+        }
+      );
     } catch (err) {
       console.warn('Firestore onSnapshot all posts error:', err);
     }
@@ -449,6 +583,95 @@ export const subscribeToAllPosts = (callback: (posts: Post[]) => void) => {
       unsubscribeFirestore();
     }
   };
+};
+
+// ==========================================
+// Per-User Connected Social Channels (Firestore)
+// ==========================================
+
+export interface ConnectedChannelRecord {
+  platform: 'linkedin' | 'instagram' | 'x' | 'youtube' | 'pinterest' | 'reddit';
+  handle: string;
+  displayName: string;
+  accountEmail?: string;
+  profileUrl?: string;
+  avatarUrl?: string;
+  authMethod: 'oauth' | 'api_token' | 'account_login';
+  isConnected: boolean;
+  isVerified: boolean;
+  isLiveApiConnected: boolean;
+  ownerUID: string;
+  verifiedAt?: string;
+  updatedAt?: Date;
+}
+
+export const saveConnectedChannelToFirestore = async (
+  channel: Omit<ConnectedChannelRecord, 'ownerUID' | 'updatedAt'>
+): Promise<boolean> => {
+  const user = auth.currentUser;
+  if (!user) return false;
+
+  const docPath = `users/${user.uid}/channels/${channel.platform}`;
+  try {
+    const payload: Record<string, unknown> = {
+      platform: channel.platform,
+      handle: channel.handle.trim().slice(0, 120),
+      displayName: channel.displayName.trim().slice(0, 120),
+      authMethod: channel.authMethod,
+      isConnected: Boolean(channel.isConnected),
+      isVerified: Boolean(channel.isVerified),
+      isLiveApiConnected: Boolean(channel.isLiveApiConnected),
+      ownerUID: user.uid,
+      updatedAt: Timestamp.now(),
+    };
+    if (channel.accountEmail) payload.accountEmail = channel.accountEmail.trim().slice(0, 160);
+    if (channel.profileUrl) payload.profileUrl = channel.profileUrl.trim().slice(0, 300);
+    if (channel.avatarUrl) payload.avatarUrl = channel.avatarUrl.trim().slice(0, 400);
+    if (channel.verifiedAt) payload.verifiedAt = channel.verifiedAt.slice(0, 64);
+
+    await setDoc(doc(db, 'users', user.uid, 'channels', channel.platform), payload, { merge: true });
+    return true;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, docPath);
+  }
+};
+
+export const disconnectChannelInFirestore = async (
+  platform: 'linkedin' | 'instagram' | 'x' | 'youtube' | 'pinterest' | 'reddit'
+): Promise<void> => {
+  const user = auth.currentUser;
+  if (!user) return;
+  const docPath = `users/${user.uid}/channels/${platform}`;
+  try {
+    await deleteDoc(doc(db, 'users', user.uid, 'channels', platform));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, docPath);
+  }
+};
+
+export const subscribeToUserChannels = (
+  callback: (channels: ConnectedChannelRecord[]) => void
+): (() => void) => {
+  const user = auth.currentUser;
+  if (!user) return () => {};
+
+  const collectionPath = `users/${user.uid}/channels`;
+  return onSnapshot(
+    collection(db, 'users', user.uid, 'channels'),
+    (snapshot) => {
+      const items = snapshot.docs.map((d) => {
+        const data = d.data();
+        return {
+          ...data,
+          updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate() : new Date(),
+        } as ConnectedChannelRecord;
+      });
+      callback(items);
+    },
+    (error) => {
+      handleFirestoreError(error, OperationType.LIST, collectionPath);
+    }
+  );
 };
 
 // ==========================================
@@ -580,6 +803,38 @@ export const testPlatformConnection = async (
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ platform, ...data }),
   });
+  return await response.json();
+};
+
+export const authenticatePlatformAccount = async (payload: {
+  platform: string;
+  handle: string;
+  displayName: string;
+  accountEmail?: string;
+  profileUrl?: string;
+  authMethod?: 'oauth' | 'api_token' | 'account_login';
+  accessToken?: string;
+  authorUrn?: string;
+}) => {
+  const response = await fetch('/api/publish/authenticate', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  });
+  return await response.json();
+};
+
+export const disconnectPlatformAccount = async (platform: string) => {
+  const response = await fetch('/api/publish/disconnect', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ platform }),
+  });
+  return await response.json();
+};
+
+export const fetchPlatformOAuthUrl = async (platform: string) => {
+  const response = await fetch(`/api/oauth/${encodeURIComponent(platform)}/url`);
   return await response.json();
 };
 
@@ -740,12 +995,45 @@ const DEFAULT_EVERGREEN_ITEMS: EvergreenItem[] = [
   },
 ];
 
+const DEMO_EVERGREEN_IDS = new Set(DEFAULT_EVERGREEN_ITEMS.map((item) => item.id));
+
+export const setDemoContentEnabled = (enabled: boolean): boolean => {
+  localStorage.setItem(LOCAL_STORAGE_DEMO_CONTENT_KEY, String(enabled));
+
+  // Update local posts store without losing user-created posts
+  const currentPosts = getLocalPosts().filter((p) => !p.id || !DEMO_POST_IDS.has(p.id));
+  const nextPosts = enabled ? [...DEFAULT_BRANDPILOT_POSTS, ...currentPosts] : currentPosts;
+  saveLocalPosts(nextPosts);
+
+  // Update evergreen queue store without losing user-created evergreen items
+  let currentEvergreen: EvergreenItem[] = [];
+  try {
+    const rawEg = localStorage.getItem(LOCAL_STORAGE_EVERGREEN_KEY);
+    if (rawEg) {
+      const parsed = JSON.parse(rawEg);
+      if (Array.isArray(parsed)) {
+        currentEvergreen = parsed.filter((i: EvergreenItem) => !DEMO_EVERGREEN_IDS.has(i.id));
+      }
+    }
+  } catch {
+    currentEvergreen = [];
+  }
+  const nextEvergreen = enabled
+    ? [...DEFAULT_EVERGREEN_ITEMS, ...currentEvergreen]
+    : currentEvergreen;
+  localStorage.setItem(LOCAL_STORAGE_EVERGREEN_KEY, JSON.stringify(nextEvergreen));
+  window.dispatchEvent(new Event('brandpilot_evergreen_updated'));
+  window.dispatchEvent(new Event('brandpilot_demo_content_updated'));
+
+  return enabled;
+};
+
 export const getEvergreenItems = async (): Promise<EvergreenItem[]> => {
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_EVERGREEN_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed;
       }
     }
@@ -753,7 +1041,11 @@ export const getEvergreenItems = async (): Promise<EvergreenItem[]> => {
     console.warn('Failed to parse evergreen queue from localStorage:', err);
   }
 
-  // Initialize with rich defaults
+  if (!isDemoContentEnabled()) {
+    return [];
+  }
+
+  // Initialize with rich defaults when demo content is enabled
   try {
     localStorage.setItem(LOCAL_STORAGE_EVERGREEN_KEY, JSON.stringify(DEFAULT_EVERGREEN_ITEMS));
   } catch (err) {

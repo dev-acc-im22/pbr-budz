@@ -2,23 +2,6 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
     // ===============================================================
-    // Assumed Data Model
-    // ===============================================================
-    //
-    // Collection: posts
-    // Document ID: {postId}
-    // Fields:
-    //   - title: string (required, max 200)
-    //   - content: string (required, max 5000)
-    //   - platform: string (required, enum: ['linkedin', 'youtube', 'instagram'])
-    //   - status: string (required, enum: ['draft', 'approved', 'scheduled'])
-    //   - scheduledDate: timestamp (optional)
-    //   - authorUID: string (required, immutable)
-    //   - createdAt: timestamp (required, immutable)
-    //
-    // ===============================================================
-
-    // ===============================================================
     // Helper Functions
     // ===============================================================
     function isAuthenticated() {
@@ -29,40 +12,99 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == uid;
     }
 
-    function hasRequiredFields(fields) {
-      return request.resource.data.keys().hasAll(fields);
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    function hasOnlyAllowedFields(fields) {
-      return request.resource.data.keys().hasOnly(fields);
+    function isValidChannelId(channelId) {
+      return channelId in ['linkedin', 'instagram', 'x', 'youtube', 'pinterest', 'reddit'];
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
     }
 
     function areImmutableFieldsUnchanged(fields) {
-      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+      return !incoming().diff(existing()).affectedKeys().hasAny(fields);
     }
 
     function isValidPost(data) {
-      return data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+      return data.keys().hasAll(['title', 'content', 'platform', 'status', 'authorUID', 'createdAt']) &&
+             data.keys().hasOnly([
+               'title', 'content', 'platform', 'status', 'scheduledDate',
+               'authorUID', 'createdAt', 'publishedAt', 'publishedUrl',
+               'platformPostId', 'errorMessage', 'firstComment', 'autoFirstComment',
+               'profileName', 'profileHeadline', 'profileAvatar', 'profileHandle',
+               'tags', 'mediaType'
+             ]) &&
+             data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
              data.content is string && data.content.size() > 0 && data.content.size() <= 5000 &&
              data.platform in ['linkedin', 'youtube', 'instagram', 'x', 'pinterest', 'reddit'] &&
              data.status in ['draft', 'approved', 'scheduled', 'publishing', 'published', 'failed'] &&
-             (data.scheduledDate is timestamp || data.scheduledDate == null) &&
-             data.authorUID is string &&
-             data.createdAt is timestamp;
+             (!('scheduledDate' in data) || data.scheduledDate is timestamp || data.scheduledDate == null) &&
+             data.authorUID is string && data.authorUID == request.auth.uid &&
+             data.createdAt is timestamp &&
+             (!('tags' in data) || (data.tags is list && data.tags.size() <= 10 && (data.tags.size() == 0 || data.tags[0] is string)));
+    }
+
+    function isValidConnectedChannel(data, userId, channelId) {
+      return data.keys().hasAll([
+               'platform', 'handle', 'displayName', 'authMethod',
+               'isConnected', 'isVerified', 'isLiveApiConnected', 'ownerUID', 'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'platform', 'handle', 'displayName', 'accountEmail',
+               'profileUrl', 'avatarUrl', 'authMethod', 'isConnected',
+               'isVerified', 'isLiveApiConnected', 'ownerUID', 'verifiedAt', 'updatedAt'
+             ]) &&
+             data.platform == channelId &&
+             isValidChannelId(data.platform) &&
+             data.handle is string && data.handle.size() > 0 && data.handle.size() <= 120 &&
+             data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 120 &&
+             (!('accountEmail' in data) || (data.accountEmail is string && data.accountEmail.size() <= 160)) &&
+             (!('profileUrl' in data) || (data.profileUrl is string && data.profileUrl.size() <= 300)) &&
+             (!('avatarUrl' in data) || (data.avatarUrl is string && data.avatarUrl.size() <= 400)) &&
+             data.authMethod in ['oauth', 'api_token', 'account_login'] &&
+             data.isConnected is bool &&
+             data.isVerified is bool &&
+             data.isLiveApiConnected is bool &&
+             data.ownerUID is string && data.ownerUID == userId && data.ownerUID == request.auth.uid &&
+             (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 64)) &&
+             data.updatedAt is timestamp;
     }
 
     // ===============================================================
     // Rules
     // ===============================================================
     match /posts/{postId} {
-      allow read: if isAuthenticated() && isOwner(resource.data.authorUID);
-      allow create: if isAuthenticated() && isValidPost(request.resource.data) && request.resource.data.authorUID == request.auth.uid;
-      allow update: if isAuthenticated() && isOwner(resource.data.authorUID) && isValidPost(request.resource.data) && areImmutableFieldsUnchanged(['authorUID', 'createdAt']);
-      allow delete: if isAuthenticated() && isOwner(resource.data.authorUID);
+      allow get: if isAuthenticated() && isValidId(postId) && isOwner(existing().authorUID);
+      allow list: if isAuthenticated() && isOwner(existing().authorUID);
+      allow create: if isAuthenticated() && isValidId(postId) && isValidPost(incoming());
+      allow update: if isAuthenticated() && isValidId(postId) && isOwner(existing().authorUID) && isValidPost(incoming()) && areImmutableFieldsUnchanged(['authorUID', 'createdAt']);
+      allow delete: if isAuthenticated() && isValidId(postId) && isOwner(existing().authorUID);
     }
 
     match /users/{userId} {
-      allow read, write: if isAuthenticated() && request.auth.uid == userId;
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow create, update: if isValidId(userId) && isOwner(userId);
+      allow delete: if isValidId(userId) && isOwner(userId);
+
+      match /channels/{channelId} {
+        allow get: if isValidId(userId) && isValidChannelId(channelId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isValidId(userId) && isValidChannelId(channelId) && isOwner(userId) && isValidConnectedChannel(incoming(), userId, channelId);
+        allow update: if isValidId(userId) && isValidChannelId(channelId) && isOwner(userId) && isValidConnectedChannel(incoming(), userId, channelId) && areImmutableFieldsUnchanged(['ownerUID', 'platform']);
+        allow delete: if isValidId(userId) && isValidChannelId(channelId) && isOwner(userId);
+      }
+    }
+
+    match /test/connection {
+      allow read: if false;
+      allow write: if false;
     }
   }
 }

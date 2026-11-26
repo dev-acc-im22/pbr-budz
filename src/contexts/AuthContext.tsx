@@ -107,6 +107,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       value={{
         isAuthenticated: isUserAuthenticated,
         isMockMode,
+        user,
         login,
         logout,
         toggleMockMode,

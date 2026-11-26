@@ -16,13 +16,17 @@ import {
   Sliders,
   ChevronRight,
   CreditCard,
-  Calendar
+  Calendar,
+  LayoutGrid,
+  Database
 } from "lucide-react";
+import { toast } from "sonner";
 import { Logo } from "@/components/Logo";
 import { useTheme } from "@/components/ThemeProvider";
 import { useAuth } from "@/contexts/AuthContext";
 import { AccountSettingsModal } from "@/components/settings/AccountSettingsModal";
 import { ChannelsNavbarDropdown, ChannelsMobileAccordion } from "@/components/channels/ChannelsNavbarDropdown";
+import { isDemoContentEnabled, setDemoContentEnabled } from "@/services/firebaseService";
 
 const assistTools = [
   { name: "LinkedIn Assist", path: "/linkedin-assist" },
@@ -34,12 +38,10 @@ const assistTools = [
 ];
 
 const publicNavLinks = [
-  { name: "Schedule", path: "/schedule" },
   { name: "UI Preview", path: "/#interactive-demo" },
   { name: "Features", path: "/#features" },
   { name: "How It Works", path: "/#how-it-works" },
   { name: "Pricing", path: "/pricing" },
-  { name: "Docs", path: "/docs" },
   { name: "FAQ", path: "/#faq" },
 ];
 
@@ -52,8 +54,30 @@ const Navbar = () => {
 
   const { theme, setTheme } = useTheme();
   const { isMockMode, toggleMockMode, isAuthenticated, logout, user } = useAuth();
+  const [demoContentEnabled, setDemoContentState] = useState<boolean>(() => isDemoContentEnabled());
   const location = useLocation();
   const navigate = useNavigate();
+
+  // Sync demo content toggle across tabs/components
+  useEffect(() => {
+    const syncDemoState = () => setDemoContentState(isDemoContentEnabled());
+    window.addEventListener("brandpilot_demo_content_updated", syncDemoState);
+    window.addEventListener("storage", syncDemoState);
+    return () => {
+      window.removeEventListener("brandpilot_demo_content_updated", syncDemoState);
+      window.removeEventListener("storage", syncDemoState);
+    };
+  }, []);
+
+  const handleToggleDemoContent = () => {
+    const next = setDemoContentEnabled(!demoContentEnabled);
+    setDemoContentState(next);
+    toast.success(
+      next
+        ? "Demo content loaded into Scheduler & Library."
+        : "Demo content hidden — showing your own posts only."
+    );
+  };
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -94,21 +118,22 @@ const Navbar = () => {
             </span>
           </Link>
 
-          {/* LOGGED IN USER: Platform Access Strip */}
+          {/* LOGGED IN USER: Apps + Assist Strip + Schedule */}
           {isAuthenticated ? (
             <div className="hidden lg:flex items-center gap-2 py-1">
-              <ChannelsNavbarDropdown />
               <Link
-                to="/schedule"
-                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all border ${
-                  location.pathname === "/schedule"
-                    ? "bg-indigo-600/30 text-white border-indigo-500/40 shadow-xs"
+                to="/apps"
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all border whitespace-nowrap shrink-0 ${
+                  location.pathname === "/" ||
+                  location.pathname === "/apps" ||
+                  location.pathname === "/workspace"
+                    ? "bg-white/15 text-white border-white/25 shadow-xs font-bold"
                     : "text-zinc-300 hover:text-white hover:bg-white/10 border-transparent hover:border-white/10"
                 }`}
-                title="Schedule BrandPilot AI content across platforms"
+                title="Open BrandPilot Apps"
               >
-                <Calendar className="w-3.5 h-3.5 text-indigo-400" />
-                <span>Schedule</span>
+                <LayoutGrid className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Apps</span>
               </Link>
               <div className="flex items-center bg-white/[0.07] border border-white/35 rounded-xl p-1 shadow-sm shadow-black/50 backdrop-blur-md overflow-x-auto">
                 {assistTools.map((p) => {
@@ -137,6 +162,18 @@ const Navbar = () => {
                   );
                 })}
               </div>
+              <Link
+                to="/schedule"
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-semibold transition-all border whitespace-nowrap shrink-0 ${
+                  location.pathname === "/schedule"
+                    ? "bg-indigo-600/30 text-white border-indigo-500/40 shadow-xs font-bold"
+                    : "text-zinc-300 hover:text-white hover:bg-white/10 border-transparent hover:border-white/10"
+                }`}
+                title="Schedule BrandPilot AI content across platforms"
+              >
+                <Calendar className="w-3.5 h-3.5 text-indigo-400" />
+                <span>Schedule</span>
+              </Link>
             </div>
           ) : (
             /* UN-LOGGED-IN USER: Public Marketing Navigation */
@@ -333,6 +370,43 @@ const Navbar = () => {
                             {isMockMode ? "Enabled" : "Off"}
                           </button>
                         </div>
+
+                        {/* 5. Load Demo Content Toggle */}
+                        <div className="flex items-center justify-between px-3 py-2 rounded-xl text-xs font-medium text-zinc-200 hover:bg-white/5 transition-colors">
+                          <div className="flex items-center gap-2.5">
+                            <Database className="w-4 h-4 text-emerald-400" />
+                            <span>Load Demo Content</span>
+                          </div>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={demoContentEnabled}
+                            aria-label="Toggle Load Demo Content"
+                            onClick={handleToggleDemoContent}
+                            className="inline-flex items-center gap-1.5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 rounded-full"
+                          >
+                            <span
+                              className={`text-[10px] font-bold uppercase tracking-wide ${
+                                demoContentEnabled ? "text-emerald-400" : "text-zinc-500"
+                              }`}
+                            >
+                              {demoContentEnabled ? "On" : "Off"}
+                            </span>
+                            <span
+                              className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-200 ${
+                                demoContentEnabled
+                                  ? "bg-emerald-500 border-emerald-400/60"
+                                  : "bg-white/10 border-white/15"
+                              }`}
+                            >
+                              <span
+                                className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform duration-200 ${
+                                  demoContentEnabled ? "translate-x-[18px]" : "translate-x-[3px]"
+                                }`}
+                              />
+                            </span>
+                          </button>
+                        </div>
                       </div>
 
                       {/* 5. Log Out Submenu */}
@@ -404,25 +478,20 @@ const Navbar = () => {
               /* Authenticated User Mobile Nav */
               <>
                 <Link
-                  to="/schedule"
+                  to="/apps"
                   onClick={() => setMobileOpen(false)}
-                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-indigo-500/15 border border-indigo-500/35 text-white shadow-xs hover:bg-indigo-500/25 transition-colors text-left"
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-white/[0.06] border border-white/15 text-white shadow-xs hover:bg-white/10 transition-colors text-left"
                 >
                   <div className="flex items-center gap-2.5">
-                    <div className="w-7 h-7 rounded-lg bg-indigo-500 flex items-center justify-center text-white shadow-xs shrink-0">
-                      <Calendar className="w-4 h-4" />
+                    <div className="w-7 h-7 rounded-lg bg-[#5A54F9] flex items-center justify-center text-white shadow-xs shrink-0">
+                      <LayoutGrid className="w-4 h-4" />
                     </div>
                     <div>
-                      <span className="block text-xs font-bold text-white">Schedule Content</span>
-                      <span className="block text-[10px] text-zinc-300">Multi-Platform Post Scheduler</span>
+                      <span className="block text-xs font-bold text-white">Apps</span>
+                      <span className="block text-[10px] text-zinc-300">All BrandPilot AI Tools</span>
                     </div>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-300 border border-indigo-500/40">
-                    Schedule
-                  </span>
                 </Link>
-
-                <ChannelsMobileAccordion onItemClick={() => setMobileOpen(false)} />
 
                 <div>
                   <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 px-3 py-1">
@@ -441,6 +510,22 @@ const Navbar = () => {
                     ))}
                   </div>
                 </div>
+
+                <Link
+                  to="/schedule"
+                  onClick={() => setMobileOpen(false)}
+                  className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-indigo-500/15 border border-indigo-500/35 text-white shadow-xs hover:bg-indigo-500/25 transition-colors text-left"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <div className="w-7 h-7 rounded-lg bg-indigo-500 flex items-center justify-center text-white shadow-xs shrink-0">
+                      <Calendar className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <span className="block text-xs font-bold text-white">Schedule</span>
+                      <span className="block text-[10px] text-zinc-300">Multi-Platform Post Scheduler</span>
+                    </div>
+                  </div>
+                </Link>
 
                 <div className="pt-2 border-t border-white/10">
                   <div className="text-[11px] font-bold uppercase tracking-wider text-zinc-400 px-3 py-1">
@@ -503,6 +588,42 @@ const Navbar = () => {
                         {isMockMode ? "Enabled" : "Off"}
                       </button>
                     </div>
+
+                    <div className="flex items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-zinc-200 rounded-xl">
+                      <div className="flex items-center gap-2.5">
+                        <Database className="w-4 h-4 text-emerald-400" />
+                        <span>Load Demo Content</span>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={demoContentEnabled}
+                        aria-label="Toggle Load Demo Content"
+                        onClick={handleToggleDemoContent}
+                        className="inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        <span
+                          className={`text-[11px] font-bold uppercase ${
+                            demoContentEnabled ? "text-emerald-400" : "text-zinc-500"
+                          }`}
+                        >
+                          {demoContentEnabled ? "On" : "Off"}
+                        </span>
+                        <span
+                          className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors duration-200 ${
+                            demoContentEnabled
+                              ? "bg-emerald-500 border-emerald-400/60"
+                              : "bg-white/10 border-white/15"
+                          }`}
+                        >
+                          <span
+                            className={`inline-block h-3.5 w-3.5 rounded-full bg-white shadow-xs transition-transform duration-200 ${
+                              demoContentEnabled ? "translate-x-[18px]" : "translate-x-[3px]"
+                            }`}
+                          />
+                        </span>
+                      </button>
+                    </div>
                   </div>
                 </div>
 
@@ -523,25 +644,6 @@ const Navbar = () => {
               /* Public un-logged-in mobile list */
               <>
                 <div className="space-y-2">
-                  <Link
-                    to="/schedule"
-                    onClick={() => setMobileOpen(false)}
-                    className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-indigo-500/15 border border-indigo-500/35 text-white shadow-xs hover:bg-indigo-500/25 transition-colors text-left"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-7 h-7 rounded-lg bg-indigo-500 flex items-center justify-center text-white shadow-xs shrink-0">
-                        <Calendar className="w-4 h-4" />
-                      </div>
-                      <div>
-                        <span className="block text-xs font-bold text-white">Schedule Content</span>
-                        <span className="block text-[10px] text-zinc-300">Multi-Platform Post Scheduler</span>
-                      </div>
-                    </div>
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/30 text-indigo-300 border border-indigo-500/40">
-                      Schedule
-                    </span>
-                  </Link>
-
                   <ChannelsMobileAccordion onItemClick={() => setMobileOpen(false)} />
 
                   <div className="space-y-1">

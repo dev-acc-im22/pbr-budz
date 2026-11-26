@@ -25,7 +25,7 @@ import {
 import {
   ConnectedChannel,
   SocialPlatformId,
-  getConnectedChannels,
+  subscribeToConnectedChannels,
 } from "@/services/socialChannelsService";
 import {
   Post,
@@ -92,40 +92,35 @@ export const GuidedScheduleModal: React.FC<GuidedScheduleModalProps> = ({
 
   // Load channels and posts on open
   useEffect(() => {
-    if (isOpen) {
-      const chs = getConnectedChannels();
-      setChannels(chs);
-      if (initialPlatform) {
-        setSelectedPlatformId(initialPlatform);
-      }
-      if (initialStep) {
-        setCurrentStep(initialStep);
-      }
-      if (initialContent) {
-        setPostContent(initialContent);
-        setPostSourceTab("new");
-      }
-      if (initialTitle) {
-        setPostTitle(initialTitle);
-      }
-      if (initialDate) {
-        setSelectedDate(new Date(initialDate));
-        setCalendarViewDate(new Date(initialDate));
-      }
-      if (initialTime) {
-        setIsCustomTime(true);
-        setCustomTimeValue(initialTime);
-      }
-    }
-  }, [isOpen, initialPlatform, initialStep, initialContent, initialTitle, initialDate, initialTime]);
-
-  useEffect(() => {
     if (!isOpen) return;
-    const unsub = subscribeToAllPosts((posts) => {
-      setAvailablePosts(posts);
-    });
-    return () => unsub();
-  }, [isOpen]);
+    const unsubChannels = subscribeToConnectedChannels(setChannels);
+    const unsubPosts = subscribeToAllPosts(setAvailablePosts);
+    if (initialPlatform) {
+      setSelectedPlatformId(initialPlatform);
+    }
+    if (initialStep) {
+      setCurrentStep(initialStep);
+    }
+    if (initialContent) {
+      setPostContent(initialContent);
+      setPostSourceTab("new");
+    }
+    if (initialTitle) {
+      setPostTitle(initialTitle);
+    }
+    if (initialDate) {
+      setSelectedDate(new Date(initialDate));
+      setCalendarViewDate(new Date(initialDate));
+    }
+    if (initialTime) {
+      setIsCustomTime(true);
+      setCustomTimeValue(initialTime);
+    }
+    return () => {
+      unsubChannels();
+      unsubPosts();
+    };
+  }, [isOpen, initialPlatform, initialStep, initialContent, initialTitle, initialDate, initialTime]);
 
   if (!isOpen) return null;
 
@@ -229,10 +224,6 @@ export const GuidedScheduleModal: React.FC<GuidedScheduleModalProps> = ({
     setSelectedPostId(post.id || null);
     setPostTitle(post.title);
     setPostContent(post.content);
-    if (post.firstComment) {
-      setFirstComment(post.firstComment);
-      setAutoFirstComment(true);
-    }
   };
 
   // Handle final schedule submit
@@ -448,9 +439,23 @@ export const GuidedScheduleModal: React.FC<GuidedScheduleModalProps> = ({
                       <div className="space-y-1.5">
                         <div className="flex items-center justify-between text-[10px]">
                           <span className="text-slate-500 font-medium">Limit: {channel.charLimit.toLocaleString()} chars</span>
-                          <span className="text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">
-                            {channel.isConnected ? "Active & Ready" : "Ready"}
-                          </span>
+                          {channel.isConnected ? (
+                            <span className="text-emerald-600 font-bold bg-emerald-50 px-1.5 py-0.5 rounded">
+                              Authenticated
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onClose();
+                                navigate(`/connect/${channel.id}?next=/tools/scheduling-calendar`);
+                              }}
+                              className="text-amber-700 font-bold bg-amber-50 hover:bg-amber-100 px-1.5 py-0.5 rounded cursor-pointer"
+                            >
+                              Authenticate →
+                            </button>
+                          )}
                         </div>
                         <div className="flex flex-wrap gap-1">
                           {channel.formats.slice(0, 2).map((fmt, i) => (
@@ -466,12 +471,36 @@ export const GuidedScheduleModal: React.FC<GuidedScheduleModalProps> = ({
               </div>
 
               {/* Channel Stats Callout */}
-              <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 flex items-center justify-between text-xs">
+              <div className="bg-slate-50 border border-slate-200/80 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-3">
-                  <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                  <div
+                    className={`w-2.5 h-2.5 rounded-full ${
+                      currentChannel.isConnected ? "bg-emerald-500 animate-pulse" : "bg-amber-500"
+                    }`}
+                  />
                   <div>
-                    <span className="font-bold text-slate-800">{currentChannel.name} Profile Connected: </span>
-                    <span className="text-slate-600">{currentChannel.handle} ({currentChannel.followerCount})</span>
+                    {currentChannel.isConnected ? (
+                      <>
+                        <span className="font-bold text-slate-800">{currentChannel.name} Verified: </span>
+                        <span className="text-slate-600">
+                          {currentChannel.displayName} ({currentChannel.handle})
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-bold text-slate-800">{currentChannel.name} Not Authenticated: </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            navigate(`/connect/${currentChannel.id}?next=/tools/scheduling-calendar`);
+                          }}
+                          className="text-indigo-600 font-bold hover:underline cursor-pointer"
+                        >
+                          Sign in & verify account →
+                        </button>
+                      </>
+                    )}
                   </div>
                 </div>
                 <span className="text-slate-500 text-[11px]">
@@ -910,15 +939,34 @@ export const GuidedScheduleModal: React.FC<GuidedScheduleModalProps> = ({
                 </div>
 
                 <div className="flex items-start gap-3">
-                  <img
-                    src={currentChannel.avatarUrl || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=100"}
-                    alt="Avatar"
-                    className="w-9 h-9 rounded-full object-cover border border-slate-200"
-                  />
+                  <div
+                    className="w-9 h-9 rounded-full flex items-center justify-center text-white text-xs font-bold shrink-0 border border-slate-200"
+                    style={{ backgroundColor: currentChannel.brandColor }}
+                  >
+                    {(currentChannel.displayName || currentChannel.name).charAt(0).toUpperCase()}
+                  </div>
                   <div className="flex-1">
-                    <div className="flex items-center gap-1.5">
-                      <span className="text-xs font-bold text-slate-900">{currentChannel.displayName}</span>
-                      <span className="text-[11px] text-slate-400">{currentChannel.handle}</span>
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-xs font-bold text-slate-900">
+                          {currentChannel.isConnected ? currentChannel.displayName : `${currentChannel.name} (Not Connected)`}
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          {currentChannel.isConnected ? currentChannel.handle : ""}
+                        </span>
+                      </div>
+                      {!currentChannel.isConnected && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            navigate(`/connect/${currentChannel.id}?next=/tools/scheduling-calendar`);
+                          }}
+                          className="text-[11px] font-bold text-indigo-600 hover:underline cursor-pointer"
+                        >
+                          Authenticate {currentChannel.name} →
+                        </button>
+                      )}
                     </div>
                     <p className="text-xs text-slate-800 whitespace-pre-wrap mt-2 leading-relaxed">
                       {postContent || "Your scheduled post content will render here..."}

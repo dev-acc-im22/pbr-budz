@@ -26,12 +26,37 @@
         "mediaType": { "type": "string", "description": "Type of media attached." }
       },
       "required": ["title", "content", "platform", "status", "authorUID", "createdAt"]
+    },
+    "ConnectedChannel": {
+      "title": "ConnectedChannel",
+      "description": "Verified social media channel ownership metadata for a BrandPilot AI user (never stores passwords or raw OAuth tokens).",
+      "type": "object",
+      "properties": {
+        "platform": { "type": "string", "description": "Social platform ID.", "enum": ["linkedin", "instagram", "x", "youtube", "pinterest", "reddit"] },
+        "handle": { "type": "string", "maxLength": 120, "description": "Verified account handle or username." },
+        "displayName": { "type": "string", "maxLength": 120, "description": "Verified account display name." },
+        "accountEmail": { "type": "string", "maxLength": 160, "description": "Optional login email associated with the social profile." },
+        "profileUrl": { "type": "string", "maxLength": 300, "description": "Optional public profile or channel URL." },
+        "avatarUrl": { "type": "string", "maxLength": 400, "description": "Optional avatar URL." },
+        "authMethod": { "type": "string", "description": "How ownership was verified.", "enum": ["oauth", "api_token", "account_login"] },
+        "isConnected": { "type": "boolean", "description": "Whether the account is currently linked." },
+        "isVerified": { "type": "boolean", "description": "Whether ownership details were verified." },
+        "isLiveApiConnected": { "type": "boolean", "description": "Whether live server-side API credentials are active." },
+        "ownerUID": { "type": "string", "maxLength": 128, "description": "Firebase Auth UID of the BrandPilot AI account owner." },
+        "verifiedAt": { "type": "string", "format": "date-time", "description": "ISO timestamp when authentication completed." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Firestore server/client update timestamp." }
+      },
+      "required": ["platform", "handle", "displayName", "authMethod", "isConnected", "isVerified", "isLiveApiConnected", "ownerUID", "updatedAt"]
     }
   },
   "firestore": {
     "/posts/{postId}": {
       "schema": { "$ref": "Post" },
       "description": "A collection of social media posts."
+    },
+    "/users/{userId}/channels/{channelId}": {
+      "schema": { "$ref": "ConnectedChannel" },
+      "description": "Per-user authenticated social media channel profiles."
     }
   }
 }

@@ -1,4 +1,13 @@
+import {
+  auth,
+  saveConnectedChannelToFirestore,
+  disconnectChannelInFirestore,
+  subscribeToUserChannels,
+  ConnectedChannelRecord,
+} from './firebaseService';
+
 export type SocialPlatformId = 'linkedin' | 'instagram' | 'x' | 'youtube' | 'pinterest' | 'reddit';
+export type ChannelAuthMethod = 'oauth' | 'api_token' | 'account_login';
 
 export interface PeakTimeSlot {
   label: string;
@@ -17,7 +26,14 @@ export interface ConnectedChannel {
   handle: string;
   displayName: string;
   avatarUrl: string;
+  profileUrl?: string;
+  accountEmail?: string;
+  authMethod?: ChannelAuthMethod;
   isConnected: boolean;
+  isVerified?: boolean;
+  isLiveApiConnected?: boolean;
+  verifiedAt?: string;
+  ownerUID?: string;
   followerCount: string;
   assistUrl: string;
   formats: string[];
@@ -25,7 +41,24 @@ export interface ConnectedChannel {
   peakSlots: PeakTimeSlot[];
 }
 
-const CHANNELS_STORAGE_KEY = 'brandpilot_connected_channels';
+const CHANNELS_STORAGE_PREFIX = 'brandpilot_connected_channels_v2';
+
+const getStorageKey = (): string => {
+  const firebaseUid = auth.currentUser?.uid;
+  if (firebaseUid) return `${CHANNELS_STORAGE_PREFIX}::${firebaseUid}`;
+  try {
+    const savedUser = localStorage.getItem('brandpilot_user');
+    if (savedUser) {
+      const parsed = JSON.parse(savedUser) as { email?: string };
+      if (parsed?.email) {
+        return `${CHANNELS_STORAGE_PREFIX}::${parsed.email.toLowerCase()}`;
+      }
+    }
+  } catch {
+    // fallback to default key
+  }
+  return CHANNELS_STORAGE_PREFIX;
+};
 
 export const defaultChannels: ConnectedChannel[] = [
   {
@@ -34,11 +67,13 @@ export const defaultChannels: ConnectedChannel[] = [
     brandColor: '#0a66c2',
     brandBg: 'bg-[#0a66c2]',
     charLimit: 3000,
-    handle: '@alexvance-growth',
-    displayName: 'Alex Vance',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
-    isConnected: true,
-    followerCount: '24.8K followers',
+    handle: 'Not connected',
+    displayName: 'LinkedIn Account',
+    avatarUrl: '',
+    isConnected: false,
+    isVerified: false,
+    isLiveApiConnected: false,
+    followerCount: 'Connect to verify',
     assistUrl: '/linkedin-assist',
     formats: ['Thought Leadership', 'Carousels', 'Polls', 'Case Studies'],
     bestTimesDescription: 'Tue - Thu, morning & lunch',
@@ -54,11 +89,13 @@ export const defaultChannels: ConnectedChannel[] = [
     brandColor: '#e1306c',
     brandBg: 'bg-gradient-to-tr from-[#f09433] via-[#e6683c] to-[#dc2743]',
     charLimit: 2200,
-    handle: '@brandpilot.growth',
-    displayName: 'BrandPilot Studio',
-    avatarUrl: 'https://images.unsplash.com/photo-1579783902614-a3fb3927b675?w=200&auto=format&fit=crop&q=80',
-    isConnected: true,
-    followerCount: '18.3K followers',
+    handle: 'Not connected',
+    displayName: 'Instagram Account',
+    avatarUrl: '',
+    isConnected: false,
+    isVerified: false,
+    isLiveApiConnected: false,
+    followerCount: 'Connect to verify',
     assistUrl: '/instagram-assist',
     formats: ['Reels Scripts', 'Carousels', 'Engaging Captions', 'Story Loops'],
     bestTimesDescription: 'Mon, Wed, Fri around 12 PM & 7 PM',
@@ -74,11 +111,13 @@ export const defaultChannels: ConnectedChannel[] = [
     brandColor: '#0f1419',
     brandBg: 'bg-slate-900',
     charLimit: 280,
-    handle: '@alexvance_dev',
-    displayName: 'Alex Vance ⚡',
-    avatarUrl: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=200&auto=format&fit=crop&q=80',
-    isConnected: true,
-    followerCount: '14.2K followers',
+    handle: 'Not connected',
+    displayName: 'X Account',
+    avatarUrl: '',
+    isConnected: false,
+    isVerified: false,
+    isLiveApiConnected: false,
+    followerCount: 'Connect to verify',
     assistUrl: '/x-assist',
     formats: ['Viral Threads', 'Punchy Hooks', 'Data Breakdowns', 'Replies'],
     bestTimesDescription: 'Mon - Fri between 8 AM - 1 PM',
@@ -94,13 +133,15 @@ export const defaultChannels: ConnectedChannel[] = [
     brandColor: '#ef4444',
     brandBg: 'bg-[#ef4444]',
     charLimit: 5000,
-    handle: '@BrandPilotCreator',
-    displayName: 'BrandPilot Academy',
-    avatarUrl: 'https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=200&auto=format&fit=crop&q=80',
-    isConnected: true,
-    followerCount: '8.9K subscribers',
+    handle: 'Not connected',
+    displayName: 'YouTube Channel',
+    avatarUrl: '',
+    isConnected: false,
+    isVerified: false,
+    isLiveApiConnected: false,
+    followerCount: 'Connect to verify',
     assistUrl: '/youtube-assist',
-    formats: ['Shorts Scripts', 'SEO Video Descriptions', 'Catchy Titles', 'Community Posts'],
+    formats: ['Community Posts', 'SEO Video Descriptions', 'Catchy Titles'],
     bestTimesDescription: 'Thu - Sun afternoons',
     peakSlots: [
       { label: 'Pre-indexing Slot', time: '02:30 PM', hours: 14, minutes: 30, note: 'Gives algorithm time to process tags' },
@@ -113,11 +154,13 @@ export const defaultChannels: ConnectedChannel[] = [
     brandColor: '#e60023',
     brandBg: 'bg-[#e60023]',
     charLimit: 500,
-    handle: '@brandpilot_ideas',
-    displayName: 'BrandPilot Mood & Design',
-    avatarUrl: 'https://images.unsplash.com/photo-1544005313-94ddf0286df2?w=200&auto=format&fit=crop&q=80',
+    handle: 'Not connected',
+    displayName: 'Pinterest Account',
+    avatarUrl: '',
     isConnected: false,
-    followerCount: '5.2K monthly views',
+    isVerified: false,
+    isLiveApiConnected: false,
+    followerCount: 'Connect to verify',
     assistUrl: '/pinterest-assist',
     formats: ['Rich Pins', 'Board Descriptions', 'Design Ideas', 'Infographics'],
     bestTimesDescription: 'Fri - Sun evenings',
@@ -132,11 +175,13 @@ export const defaultChannels: ConnectedChannel[] = [
     brandColor: '#ff4500',
     brandBg: 'bg-[#ff4500]',
     charLimit: 10000,
-    handle: 'u/BrandPilotFounder',
-    displayName: 'u/BrandPilotFounder',
-    avatarUrl: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=200&auto=format&fit=crop&q=80',
+    handle: 'Not connected',
+    displayName: 'Reddit Account',
+    avatarUrl: '',
     isConnected: false,
-    followerCount: '3.4K karma',
+    isVerified: false,
+    isLiveApiConnected: false,
+    followerCount: 'Connect to verify',
     assistUrl: '/reddit-assist',
     formats: ['Case Studies', 'AMAs', 'Value Guides', 'Discussion Starters'],
     bestTimesDescription: 'Mon - Thu early mornings',
@@ -148,32 +193,120 @@ export const defaultChannels: ConnectedChannel[] = [
 ];
 
 export const getConnectedChannels = (): ConnectedChannel[] => {
+  const storageKey = getStorageKey();
   try {
-    const stored = localStorage.getItem(CHANNELS_STORAGE_KEY);
+    const stored = localStorage.getItem(storageKey);
     if (stored) {
-      const parsed = JSON.parse(stored) as ConnectedChannel[];
-      // Merge with defaults to ensure all 6 platforms are present
+      const parsed = JSON.parse(stored) as Partial<ConnectedChannel>[];
       return defaultChannels.map((defaultCh) => {
         const found = parsed.find((p) => p.id === defaultCh.id);
-        return found ? { ...defaultCh, ...found } : defaultCh;
+        return found ? { ...defaultCh, ...found } : { ...defaultCh };
       });
     }
   } catch (err) {
     console.error('Failed to parse channels from localStorage:', err);
   }
-  localStorage.setItem(CHANNELS_STORAGE_KEY, JSON.stringify(defaultChannels));
-  return defaultChannels;
+  return defaultChannels.map((ch) => ({ ...ch }));
 };
 
 export const saveConnectedChannels = (channels: ConnectedChannel[]) => {
-  localStorage.setItem(CHANNELS_STORAGE_KEY, JSON.stringify(channels));
+  const storageKey = getStorageKey();
+  localStorage.setItem(storageKey, JSON.stringify(channels));
   window.dispatchEvent(new Event('brandpilot_channels_updated'));
+};
+
+export const authenticateChannel = async (
+  platformId: SocialPlatformId,
+  details: {
+    handle: string;
+    displayName: string;
+    accountEmail?: string;
+    profileUrl?: string;
+    avatarUrl?: string;
+    authMethod: ChannelAuthMethod;
+    isLiveApiConnected: boolean;
+    followerCount?: string;
+  }
+): Promise<ConnectedChannel[]> => {
+  const nowIso = new Date().toISOString();
+  const current = getConnectedChannels();
+  const ownerUID = auth.currentUser?.uid || 'local_user';
+
+  const updated = current.map((ch) =>
+    ch.id === platformId
+      ? {
+          ...ch,
+          handle: details.handle,
+          displayName: details.displayName,
+          accountEmail: details.accountEmail || ch.accountEmail,
+          profileUrl: details.profileUrl || ch.profileUrl,
+          avatarUrl: details.avatarUrl || ch.avatarUrl,
+          authMethod: details.authMethod,
+          isConnected: true,
+          isVerified: true,
+          isLiveApiConnected: details.isLiveApiConnected,
+          verifiedAt: nowIso,
+          ownerUID,
+          followerCount:
+            details.followerCount ||
+            (details.isLiveApiConnected ? 'Live API Verified' : 'Account Verified'),
+        }
+      : ch
+  );
+
+  saveConnectedChannels(updated);
+
+  if (auth.currentUser) {
+    try {
+      await saveConnectedChannelToFirestore({
+        platform: platformId,
+        handle: details.handle,
+        displayName: details.displayName,
+        accountEmail: details.accountEmail,
+        profileUrl: details.profileUrl,
+        avatarUrl: details.avatarUrl,
+        authMethod: details.authMethod,
+        isConnected: true,
+        isVerified: true,
+        isLiveApiConnected: details.isLiveApiConnected,
+        verifiedAt: nowIso,
+      });
+    } catch (err) {
+      console.warn('Firestore channel save failed:', err);
+    }
+  }
+
+  return updated;
+};
+
+export const disconnectChannel = async (platformId: SocialPlatformId): Promise<ConnectedChannel[]> => {
+  const defaultMeta = defaultChannels.find((c) => c.id === platformId)!;
+  const current = getConnectedChannels();
+  const updated = current.map((ch) => (ch.id === platformId ? { ...defaultMeta } : ch));
+  saveConnectedChannels(updated);
+
+  if (auth.currentUser) {
+    try {
+      await disconnectChannelInFirestore(platformId);
+    } catch (err) {
+      console.warn('Firestore channel delete failed:', err);
+    }
+  }
+
+  return updated;
 };
 
 export const toggleChannelConnection = (platformId: SocialPlatformId): ConnectedChannel[] => {
   const current = getConnectedChannels();
+  const target = current.find((c) => c.id === platformId);
+  if (target?.isConnected) {
+    const defaultMeta = defaultChannels.find((c) => c.id === platformId)!;
+    const updated = current.map((ch) => (ch.id === platformId ? { ...defaultMeta } : ch));
+    saveConnectedChannels(updated);
+    return updated;
+  }
   const updated = current.map((ch) =>
-    ch.id === platformId ? { ...ch, isConnected: !ch.isConnected } : ch
+    ch.id === platformId ? { ...ch, isConnected: true } : ch
   );
   saveConnectedChannels(updated);
   return updated;
@@ -189,4 +322,54 @@ export const updateChannelDetails = (
   );
   saveConnectedChannels(updated);
   return updated;
+};
+
+export const subscribeToConnectedChannels = (
+  callback: (channels: ConnectedChannel[]) => void
+): (() => void) => {
+  const emitLocal = () => {
+    callback(getConnectedChannels());
+  };
+
+  emitLocal();
+
+  window.addEventListener('brandpilot_channels_updated', emitLocal);
+  window.addEventListener('storage', emitLocal);
+
+  let unsubFirestore: (() => void) | null = null;
+  if (auth.currentUser) {
+    try {
+      unsubFirestore = subscribeToUserChannels((records: ConnectedChannelRecord[]) => {
+        const current = getConnectedChannels();
+        const merged = current.map((ch) => {
+          const remote = records.find((r) => r.platform === ch.id);
+          if (!remote) return ch;
+          return {
+            ...ch,
+            handle: remote.handle,
+            displayName: remote.displayName,
+            accountEmail: remote.accountEmail,
+            profileUrl: remote.profileUrl,
+            avatarUrl: remote.avatarUrl || '',
+            authMethod: remote.authMethod,
+            isConnected: remote.isConnected,
+            isVerified: remote.isVerified,
+            isLiveApiConnected: remote.isLiveApiConnected,
+            verifiedAt: remote.verifiedAt,
+            ownerUID: remote.ownerUID,
+            followerCount: remote.isLiveApiConnected ? 'Live API Verified' : 'Account Verified',
+          };
+        });
+        saveConnectedChannels(merged);
+      });
+    } catch (err) {
+      console.warn('Firestore channel subscription skipped:', err);
+    }
+  }
+
+  return () => {
+    window.removeEventListener('brandpilot_channels_updated', emitLocal);
+    window.removeEventListener('storage', emitLocal);
+    if (unsubFirestore) unsubFirestore();
+  };
 };

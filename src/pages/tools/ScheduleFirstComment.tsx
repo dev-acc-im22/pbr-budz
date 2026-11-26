@@ -1,6 +1,6 @@
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { MessageCircle, ThumbsUp, MessageSquare, Share2, Send, CheckCircle2, X as XIcon, Clock, Zap, Settings, History, Plus, FileText, Sparkles, Loader2 } from "lucide-react";
+import { MessageCircle, ThumbsUp, MessageSquare, Share2, Send, CheckCircle2, X as XIcon, Clock, Zap, Settings, History, Plus, FileText, Sparkles, Loader2, MoreHorizontal } from "lucide-react";
 import { useState } from "react";
 import { generateFirstComment } from "@/services/geminiService";
 

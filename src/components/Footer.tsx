@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Logo } from "@/components/Logo";
-import { Youtube, Twitter, Linkedin, Instagram, Pin, Sparkles, Heart, CreditCard } from "lucide-react";
+import { Youtube, Twitter, Linkedin, Instagram, Pin, Sparkles, Heart, CreditCard, BookOpen } from "lucide-react";
 
 const Footer = () => {
   return (
@@ -59,7 +59,12 @@ const Footer = () => {
             <ul className="space-y-2.5 text-xs text-muted-foreground">
               <li><Link to="/schedule" className="hover:text-[#5A54F9] transition-colors">Schedule Content</Link></li>
               <li><Link to="/tools/scheduling-calendar" className="hover:text-[#5A54F9] transition-colors">Content Calendar</Link></li>
-              <li><Link to="/docs" className="hover:text-[#5A54F9] transition-colors">Docs & Guides</Link></li>
+              <li>
+                <Link to="/docs" className="inline-flex items-center gap-1.5 font-medium text-foreground hover:text-[#5A54F9] transition-colors">
+                  <BookOpen className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Docs & Guides</span>
+                </Link>
+              </li>
               <li><Link to="/tools/carousel-maker" className="hover:text-[#5A54F9] transition-colors">Carousel Studio</Link></li>
               <li><Link to="/tools/content-management" className="hover:text-[#5A54F9] transition-colors">Asset Manager</Link></li>
             </ul>

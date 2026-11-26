@@ -1,9 +1,23 @@
 import { getPublisher, PlatformCredentials, PublishPayload, PublishResult, PublishingLogEntry } from "./publishers/index";
 import { getDb } from "../src/services/publishingService";
 
+export interface VerifiedAccountInfo {
+  platform: string;
+  handle: string;
+  displayName: string;
+  accountEmail?: string;
+  profileUrl?: string;
+  avatarUrl?: string;
+  authMethod: "oauth" | "api_token" | "account_login";
+  isVerified: boolean;
+  isLiveApiConnected: boolean;
+  verifiedAt: string;
+}
+
 class PublishingEngine {
   private inMemoryQueue: Map<string, PublishPayload> = new Map();
   private dispatchLogs: PublishingLogEntry[] = [];
+  private verifiedAccounts: Record<string, VerifiedAccountInfo> = {};
   private credentials: Record<string, PlatformCredentials> = {
     linkedin: {
       accessToken: process.env.LINKEDIN_ACCESS_TOKEN || "",
@@ -12,7 +26,7 @@ class PublishingEngine {
     },
     x: {
       accessToken: process.env.TWITTER_BEARER_TOKEN || process.env.X_ACCESS_TOKEN || "",
-      authorUrn: process.env.X_USER_HANDLE || "@brandpilot",
+      authorUrn: process.env.X_USER_HANDLE || "",
       isSandboxMode: !process.env.X_ACCESS_TOKEN && !process.env.TWITTER_BEARER_TOKEN,
     },
     instagram: {
@@ -32,7 +46,7 @@ class PublishingEngine {
     },
     reddit: {
       accessToken: process.env.REDDIT_ACCESS_TOKEN || "",
-      authorUrn: process.env.REDDIT_USERNAME || "u/BrandPilotFounder",
+      authorUrn: process.env.REDDIT_USERNAME || "",
       isSandboxMode: !process.env.REDDIT_ACCESS_TOKEN,
     },
   };
@@ -45,7 +59,13 @@ class PublishingEngine {
     console.log("[PublishingEngine] Initialized for multi-platform scheduling (LinkedIn, X, Instagram, YouTube, Pinterest, Reddit)");
   }
 
-  public getCredentials(platform = "linkedin"): { isConfigured: boolean; authorUrn: string; isSandboxMode: boolean; maskedToken: string } {
+  public getCredentials(platform = "linkedin"): {
+    isConfigured: boolean;
+    authorUrn: string;
+    isSandboxMode: boolean;
+    maskedToken: string;
+    verifiedAccount: VerifiedAccountInfo | null;
+  } {
     const creds = this.credentials[platform] || {};
     const token = creds.accessToken || "";
     const maskedToken = token ? `${token.substring(0, 6)}...${token.substring(token.length - 4)}` : "";
@@ -54,6 +74,7 @@ class PublishingEngine {
       authorUrn: creds.authorUrn || "",
       isSandboxMode: creds.isSandboxMode ?? true,
       maskedToken,
+      verifiedAccount: this.verifiedAccounts[platform] || null,
     };
   }
 
@@ -70,6 +91,21 @@ class PublishingEngine {
     if (newCreds.isSandboxMode !== undefined) {
       this.credentials[platform].isSandboxMode = newCreds.isSandboxMode;
     }
+    return this.getCredentials(platform);
+  }
+
+  public setVerifiedAccount(platform: string, account: VerifiedAccountInfo) {
+    this.verifiedAccounts[platform] = account;
+    return this.verifiedAccounts[platform];
+  }
+
+  public clearCredentials(platform = "linkedin") {
+    this.credentials[platform] = {
+      accessToken: "",
+      authorUrn: "",
+      isSandboxMode: true,
+    };
+    delete this.verifiedAccounts[platform];
     return this.getCredentials(platform);
   }
 

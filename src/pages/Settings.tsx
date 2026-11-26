@@ -1,5 +1,5 @@
 import { useState, useEffect } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { useAuth } from "@/contexts/AuthContext";
@@ -23,11 +23,28 @@ import {
   BookOpen,
   ArrowRight
 } from "lucide-react";
+import {
+  ConnectedChannel,
+  SocialPlatformId,
+  defaultChannels,
+  disconnectChannel,
+  subscribeToConnectedChannels,
+} from "@/services/socialChannelsService";
+import { disconnectPlatformAccount } from "@/services/firebaseService";
+import {
+  LinkedInIcon,
+  XIcon,
+  InstagramIcon,
+  YouTubeIcon,
+  PinterestIcon,
+  RedditIcon,
+} from "@/components/channels/ChannelIcons";
 
 const Settings = () => {
   const { user, isAuthenticated, login, logout, isMockMode, toggleMockMode } = useAuth();
   const { theme, setTheme } = useTheme();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
 
   // Redirect unauthenticated users immediately
   useEffect(() => {
@@ -37,7 +54,19 @@ const Settings = () => {
     }
   }, [isAuthenticated, navigate]);
 
-  const [activeTab, setActiveTab] = useState<"profile" | "channels" | "preferences" | "billing">("profile");
+  const initialTabParam = searchParams.get("tab");
+  const validInitialTab =
+    initialTabParam === "channels" || initialTabParam === "preferences" || initialTabParam === "billing"
+      ? initialTabParam
+      : "profile";
+  const [activeTab, setActiveTab] = useState<"profile" | "channels" | "preferences" | "billing">(validInitialTab);
+
+  useEffect(() => {
+    const tabParam = searchParams.get("tab");
+    if (tabParam === "profile" || tabParam === "channels" || tabParam === "preferences" || tabParam === "billing") {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams]);
 
   // Profile Form State
   const [name, setName] = useState(user?.name || "Alex Vance");
@@ -45,15 +74,13 @@ const Settings = () => {
   const [timezone, setTimezone] = useState("America/Los_Angeles (Pacific Time - GMT-7)");
   const [bio, setBio] = useState("Head of Growth @ BrandPilot. Scaling multi-channel presence across 6 networks.");
 
-  // Connected Channels State
-  const [channels, setChannels] = useState([
-    { id: "linkedin", name: "LinkedIn", handle: "@alexvance-growth", connected: true, followers: "24.8K", color: "#0A66C2" },
-    { id: "instagram", name: "Instagram", handle: "@brandpilot.creator", connected: true, followers: "18.2K", color: "#E4405F" },
-    { id: "x", name: "X (Twitter)", handle: "@brandpilot_ai", connected: true, followers: "14.5K", color: "#000000" },
-    { id: "youtube", name: "YouTube", handle: "BrandPilot Studio", connected: true, followers: "8.9K", color: "#FF0000" },
-    { id: "pinterest", name: "Pinterest", handle: "@brandpilot_pins", connected: true, followers: "5.1K", color: "#BD081C" },
-    { id: "reddit", name: "Reddit", handle: "u/BrandPilotTeam", connected: true, followers: "3.4K karma", color: "#FF4500" },
-  ]);
+  // Connected Channels State (synced with real per-user channel authentication)
+  const [channels, setChannels] = useState<ConnectedChannel[]>(defaultChannels);
+
+  useEffect(() => {
+    const unsub = subscribeToConnectedChannels(setChannels);
+    return () => unsub();
+  }, []);
 
   // Preferences State
   const [smartScheduling, setSmartScheduling] = useState(true);
@@ -63,17 +90,27 @@ const Settings = () => {
     return null;
   }
 
-  const toggleChannel = (id: string) => {
-    setChannels((prev) =>
-      prev.map((c) => {
-        if (c.id === id) {
-          const next = !c.connected;
-          toast.success(next ? `Connected ${c.name}` : `Disconnected ${c.name}`);
-          return { ...c, connected: next };
-        }
-        return c;
-      })
-    );
+  const connectedCount = channels.filter((c) => c.isConnected).length;
+
+  const handleDisconnectChannel = async (platformId: SocialPlatformId, name: string) => {
+    try {
+      await disconnectPlatformAccount(platformId);
+      await disconnectChannel(platformId);
+      toast.info(`Disconnected ${name}`);
+    } catch {
+      toast.error(`Failed to disconnect ${name}`);
+    }
+  };
+
+  const renderChannelIcon = (platform: SocialPlatformId) => {
+    switch (platform) {
+      case "linkedin": return <LinkedInIcon size={22} />;
+      case "instagram": return <InstagramIcon size={22} />;
+      case "x": return <XIcon size={22} />;
+      case "youtube": return <YouTubeIcon size={22} />;
+      case "pinterest": return <PinterestIcon size={22} />;
+      case "reddit": return <RedditIcon size={22} />;
+    }
   };
 
   const handleSaveProfile = (e: React.FormEvent) => {
@@ -151,7 +188,7 @@ const Settings = () => {
             }`}
           >
             <Share2 className="w-4 h-4" />
-            <span>Connected Channels (6)</span>
+            <span>Connected Channels ({connectedCount}/6)</span>
           </button>
           <button
             onClick={() => setActiveTab("preferences")}
@@ -333,63 +370,98 @@ const Settings = () => {
         {/* TAB 2: Connected Channels */}
         {activeTab === "channels" && (
           <div className="space-y-6">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-bold text-white">Social Media Networks</h3>
                 <p className="text-xs text-zinc-400 mt-0.5">
-                  Link your social accounts to schedule posts directly and pull audience engagement metrics.
+                  Authenticate your social accounts so BrandPilot AI verifies ownership before scheduling and live publishing.
                 </p>
               </div>
-              <span className="text-xs font-bold text-emerald-400 bg-emerald-500/15 border border-emerald-500/30 px-3 py-1 rounded-full">
-                {channels.filter((c) => c.connected).length} of 6 Connected
+              <span
+                className={`text-xs font-bold px-3 py-1 rounded-full border self-start sm:self-auto ${
+                  connectedCount > 0
+                    ? "text-emerald-400 bg-emerald-500/15 border-emerald-500/30"
+                    : "text-amber-300 bg-amber-500/15 border-amber-500/30"
+                }`}
+              >
+                {connectedCount} of 6 Authenticated
               </span>
             </div>
 
             <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {channels.map((c) => (
-                <div
-                  key={c.id}
-                  className="p-5 rounded-2xl border border-white/10 bg-zinc-900/60 flex flex-col justify-between"
-                >
-                  <div>
-                    <div className="flex items-center justify-between mb-3">
-                      <div
-                        className="w-10 h-10 rounded-xl flex items-center justify-center text-white text-sm font-bold shadow-md"
-                        style={{ backgroundColor: c.color }}
-                      >
-                        {c.name.charAt(0)}
+              {channels.map((c) => {
+                const authLabel = !c.isConnected
+                  ? "Not linked"
+                  : c.authMethod === "oauth"
+                  ? "OAuth 2.0"
+                  : c.isLiveApiConnected
+                  ? "Live API Token"
+                  : "Verified Account";
+
+                return (
+                  <div
+                    key={c.id}
+                    className="p-5 rounded-2xl border border-white/10 bg-zinc-900/60 flex flex-col justify-between"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between mb-3">
+                        <div className="w-10 h-10 rounded-xl bg-zinc-950 border border-white/10 flex items-center justify-center shadow-md overflow-hidden">
+                          {renderChannelIcon(c.id)}
+                        </div>
+                        <span
+                          className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                            c.isConnected
+                              ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                              : "bg-zinc-800 text-zinc-400 border-white/10"
+                          }`}
+                        >
+                          {c.isConnected ? "Authenticated" : "Disconnected"}
+                        </span>
                       </div>
-                      <span
-                        className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
-                          c.connected
-                            ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
-                            : "bg-zinc-800 text-zinc-400 border-white/10"
-                        }`}
-                      >
-                        {c.connected ? "Active" : "Disconnected"}
-                      </span>
+
+                      <h4 className="text-sm font-bold text-white">{c.name}</h4>
+                      <p className="text-xs text-zinc-300 mt-0.5 truncate">
+                        {c.isConnected ? `${c.displayName} (${c.handle})` : "Not connected"}
+                      </p>
+                      <p className="text-[11px] text-zinc-500 mt-2">
+                        {c.isConnected ? c.followerCount : "Authenticate to verify profile ownership"}
+                      </p>
                     </div>
 
-                    <h4 className="text-sm font-bold text-white">{c.name}</h4>
-                    <p className="text-xs text-zinc-400 mt-0.5">{c.handle}</p>
-                    <p className="text-[11px] text-zinc-500 mt-2">Audience: {c.followers}</p>
+                    <div className="pt-4 mt-4 border-t border-white/10 flex items-center justify-between gap-2">
+                      <span className="text-[11px] text-zinc-400">{authLabel}</span>
+                      <div className="flex items-center gap-2">
+                        {c.isConnected ? (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => navigate(`/connect/${c.id}?next=/settings`)}
+                              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-white/10 hover:bg-white/15 text-zinc-200 border border-white/10 transition-all cursor-pointer"
+                            >
+                              Manage
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDisconnectChannel(c.id, c.name)}
+                              className="px-2.5 py-1.5 rounded-xl text-xs font-semibold bg-red-500/15 text-red-300 border border-red-500/30 hover:bg-red-500/25 transition-all cursor-pointer"
+                            >
+                              Disconnect
+                            </button>
+                          </>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => navigate(`/connect/${c.id}?next=/settings`)}
+                            className="px-3 py-1.5 rounded-xl text-xs font-semibold bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30 transition-all cursor-pointer"
+                          >
+                            Authenticate
+                          </button>
+                        )}
+                      </div>
+                    </div>
                   </div>
-
-                  <div className="pt-4 mt-4 border-t border-white/10 flex items-center justify-between">
-                    <span className="text-[11px] text-zinc-400">OAuth 2.0</span>
-                    <button
-                      onClick={() => toggleChannel(c.id)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition-all ${
-                        c.connected
-                          ? "bg-red-500/15 text-red-300 border border-red-500/30 hover:bg-red-500/25"
-                          : "bg-indigo-600 hover:bg-indigo-500 text-white shadow-md shadow-indigo-600/30"
-                      }`}
-                    >
-                      {c.connected ? "Disconnect" : "Connect"}
-                    </button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}

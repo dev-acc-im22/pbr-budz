@@ -19,6 +19,7 @@ import CarouselMaker from "./pages/tools/CarouselMaker";
 import ContentManagement from "./pages/tools/ContentManagement";
 import SchedulingCalendar from "./pages/tools/SchedulingCalendar";
 import EvergreenRecycle from "./pages/tools/EvergreenRecycle";
+import ScheduleFirstComment from "./pages/tools/ScheduleFirstComment";
 import ContentCalendarLanding from "./pages/ContentCalendarLanding";
 import PinterestAssist from "./pages/PinterestAssist";
 import RedditAssist from "./pages/RedditAssist";
@@ -26,6 +27,8 @@ import Pricing from "./pages/Pricing";
 import Settings from "./pages/Settings";
 import Docs from "./pages/Docs";
 import SchedulePage from "./pages/SchedulePage";
+import WorkspaceHub from "./pages/WorkspaceHub";
+import PlatformConnectPage from "./pages/PlatformConnectPage";
 import NotFound from "./pages/NotFound";
 
 const queryClient = new QueryClient();
@@ -34,7 +37,11 @@ const AuthWrapper = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated } = useAuth();
   const location = useLocation();
 
-  const isProtectedRoute = location.pathname.startsWith('/tools');
+  const isProtectedRoute =
+    location.pathname.startsWith('/tools') ||
+    location.pathname.startsWith('/connect') ||
+    location.pathname === '/workspace' ||
+    location.pathname === '/apps';
   const isSchedulingCalendar = location.pathname === '/tools/scheduling-calendar';
 
   if (isProtectedRoute && !isAuthenticated) {
@@ -78,10 +85,16 @@ const App = () => (
                   <Route path="/tools/content-management" element={<ContentManagement />} />
                   <Route path="/tools/scheduling-calendar" element={<SchedulingCalendar />} />
                   <Route path="/tools/evergreen-recycle" element={<EvergreenRecycle />} />
+                  <Route path="/tools/schedule-first-comment" element={<ScheduleFirstComment />} />
+                  <Route path="/schedule-first-comment" element={<ScheduleFirstComment />} />
                   <Route path="/content-calendar" element={<><Navbar /><ContentCalendarLanding /></>} />
                   <Route path="/pinterest-assist" element={<PinterestAssist />} />
                   <Route path="/reddit-assist" element={<RedditAssist />} />
                   <Route path="/schedule" element={<SchedulePage />} />
+                  <Route path="/workspace" element={<WorkspaceHub />} />
+                  <Route path="/apps" element={<WorkspaceHub />} />
+                  <Route path="/connect" element={<PlatformConnectPage />} />
+                  <Route path="/connect/:platform" element={<PlatformConnectPage />} />
                   <Route path="/pricing" element={<Pricing />} />
                   <Route path="/settings" element={<Settings />} />
                   <Route path="/docs" element={<Docs />} />

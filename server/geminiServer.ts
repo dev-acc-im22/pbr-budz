@@ -2,10 +2,8 @@ import { GoogleGenAI, Type } from "@google/genai";
 
 // Primary and fallback models per Google AI Studio guidelines
 const TEXT_MODELS = [
+  "gemini-4-hydrogen",
   "gemini-3.1-flash-lite",
-  "gemini-3.8-flash",
-  "gemini-flash-latest",
-  "gemini-3.1-pro-preview"
 ];
 
 function getAiClient(): GoogleGenAI | null {
@@ -14,7 +12,14 @@ function getAiClient(): GoogleGenAI | null {
     console.warn("[GeminiServer] GEMINI_API_KEY is not set in environment.");
     return null;
   }
-  return new GoogleGenAI({ apiKey });
+  return new GoogleGenAI({
+    apiKey,
+    httpOptions: {
+      headers: {
+        "User-Agent": "aistudio-build",
+      },
+    },
+  });
 }
 
 // Helper to execute generateContent across fallback models
@@ -597,6 +602,404 @@ Return strictly valid JSON with this exact schema:
           recommendedTimeToPost: "09:00 AM (Peak Engagement Window)",
         },
       };
+    }
+
+    case "repurposeForPlatforms": {
+      const sourceTitle = String(payload.sourceTitle || "Content Post");
+      const sourceContent = String(payload.sourceContent || "").trim();
+      const sourcePlatform = String(payload.sourcePlatform || "linkedin");
+      const targets = Array.isArray(payload.targets)
+        ? (payload.targets as Array<{ platform: string; postTypeId: string; postTypeLabel: string }>)
+        : [];
+
+      if (!sourceContent || targets.length === 0) {
+        return [];
+      }
+
+      const buildFallbackRepurpose = (target: { platform: string; postTypeId: string; postTypeLabel: string }) => {
+        const cleanLines = sourceContent
+          .split(/\n+/)
+          .map((l) => l.trim())
+          .filter(Boolean);
+        const rawSentences = sourceContent
+          .replace(/\n+/g, " ")
+          .split(/(?<!\b\d+)(?<=[.!?])\s+/)
+          .map((s) => s.trim())
+          .filter((s) => s.length > 8);
+
+        const clampTweet = (text: string, maxLen = 278): string => {
+          const normalized = text.replace(/\s+/g, " ").trim();
+          if (normalized.length <= maxLen) return normalized;
+          const sliced = normalized.slice(0, maxLen - 1);
+          const lastSpace = sliced.lastIndexOf(" ");
+          return (lastSpace > 80 ? sliced.slice(0, lastSpace) : sliced).trim() + "…";
+        };
+
+        const extractKeyPoints = (): string[] => {
+          const numberedOrBullets = cleanLines.filter(
+            (l) => /^(\d+[.)]|[-•✓▸])/.test(l) || l.length > 35
+          );
+          const pool =
+            numberedOrBullets.length >= 3
+              ? numberedOrBullets
+              : rawSentences.length >= 2
+              ? rawSentences
+              : cleanLines;
+          return pool.slice(0, 5);
+        };
+
+        const keyPoints = extractKeyPoints();
+        const hookSentence = rawSentences[0] || cleanLines[0] || sourceTitle;
+
+        if (target.platform === "x" && target.postTypeId === "thread_tweet") {
+          const tweets: string[] = [];
+          const bodyCandidates = keyPoints
+            .filter((p) => p !== hookSentence && !hookSentence.includes(p))
+            .slice(0, 4);
+          const total = Math.max(3, bodyCandidates.length + 2);
+
+          tweets.push(
+            clampTweet(`1/${total} ${sourceTitle}\n\n${hookSentence} 🧵👇`, 276)
+          );
+
+          bodyCandidates.forEach((pt, idx) => {
+            const cleanedPt = pt.replace(/^(\d+[.)]\s*|[-•✓▸]\s*)/, "");
+            tweets.push(clampTweet(`${idx + 2}/${total} ${cleanedPt}`, 276));
+          });
+
+          if (tweets.length < total - 1) {
+            const extra = rawSentences.find((s) => !hookSentence.includes(s)) || "Small execution shifts compound fast when your team stays consistent.";
+            tweets.push(clampTweet(`${tweets.length + 1}/${total} Key takeaway: ${extra}`, 276));
+          }
+
+          tweets.push(
+            clampTweet(
+              `${tweets.length + 1}/${total} Bookmark this thread if it helped.\n\nWhich step are you applying first? Reply below.`,
+              276
+            )
+          );
+
+          // Ensure numbering matches exact final array length
+          const finalTweets = tweets.map((t, i) =>
+            clampTweet(t.replace(/^\d+\/\d+\s*/, `${i + 1}/${tweets.length} `), 278)
+          );
+
+          return {
+            platform: target.platform,
+            postTypeId: target.postTypeId,
+            postTypeLabel: target.postTypeLabel,
+            title: `${sourceTitle} (X Thread)`,
+            content: finalTweets.join("\n\n"),
+            tweets: finalTweets,
+            formatNote: `${finalTweets.length}-part X thread · Each tweet ≤ 280 chars`,
+          };
+        }
+
+        if (target.platform === "x" && (target.postTypeId === "single_tweet" || target.postTypeId === "hot_take")) {
+          const core =
+            target.postTypeId === "hot_take"
+              ? `Unpopular take on ${sourceTitle.toLowerCase()}:\n\n${rawSentences[0] || hookSentence}\n\nMost teams overcomplicate it. Execution wins.`
+              : `${hookSentence}\n\n${rawSentences[1] || sourceTitle}`;
+          const single = clampTweet(core, 276);
+          return {
+            platform: target.platform,
+            postTypeId: target.postTypeId,
+            postTypeLabel: target.postTypeLabel,
+            title: `${sourceTitle} (X Post)`,
+            content: single,
+            tweets: [single],
+            formatNote: `Single X post · ${single.length}/280 chars`,
+          };
+        }
+
+        if (target.platform === "instagram") {
+          if (target.postTypeId === "carousel_slides") {
+            const slides = [
+              `SLIDE 1 (Cover): ${sourceTitle.toUpperCase()}`,
+              ...keyPoints.slice(0, 4).map((p, i) => `SLIDE ${i + 2}: ${p.replace(/^(\d+[.)]\s*|[-•✓▸]\s*)/, "")}`),
+              `SLIDE ${Math.min(6, keyPoints.slice(0, 4).length + 2)} (CTA): Save this post & share with your team!`,
+            ];
+            return {
+              platform: target.platform,
+              postTypeId: target.postTypeId,
+              postTypeLabel: target.postTypeLabel,
+              title: `${sourceTitle} (IG Carousel)`,
+              content: slides.join("\n\n"),
+              formatNote: `${slides.length}-slide Instagram carousel deck`,
+            };
+          }
+          if (target.postTypeId === "reel_script") {
+            const script = `[HOOK · 0-3s]\n"Stop scrolling — ${hookSentence}"\n\n[BODY · 3-30s]\n${keyPoints
+              .slice(0, 3)
+              .map((p, i) => `Point ${i + 1}: ${p}`)
+              .join("\n")}\n\n[CTA · 30-40s]\n"Comment 'PLAYBOOK' and I'll send you the full checklist."`;
+            return {
+              platform: target.platform,
+              postTypeId: target.postTypeId,
+              postTypeLabel: target.postTypeLabel,
+              title: `${sourceTitle} (Reel Script)`,
+              content: script,
+              formatNote: "Spoken 35s Instagram Reel script",
+            };
+          }
+          const igCaption = `${hookSentence}\n\nHere is what actually moves the needle:\n${keyPoints
+            .slice(0, 3)
+            .map((p) => `✨ ${p.replace(/^(\d+[.)]\s*|[-•✓▸]\s*)/, "")}`)
+            .join("\n")}\n\nSave this for later and drop your take below 👇\n\n#CreatorGrowth #ContentStrategy #MarketingTips #BrandBuilding`;
+          return {
+            platform: target.platform,
+            postTypeId: target.postTypeId,
+            postTypeLabel: target.postTypeLabel,
+            title: `${sourceTitle} (IG Caption)`,
+            content: igCaption,
+            formatNote: "Story-driven IG caption + niche hashtags",
+          };
+        }
+
+        if (target.platform === "pinterest") {
+          if (target.postTypeId === "graphic_pin") {
+            const checklistItems = keyPoints
+              .slice(0, 4)
+              .map((p, i) => `Step ${i + 1}: ${p.replace(/^(\d+[.)]\s*|[-•✓▸]\s*)/, "")}`)
+              .join("\n");
+            const rawPin = `${sourceTitle} — Step-by-Step Checklist:\n${checklistItems}\nSave this checklist pin for later!`;
+            const pinDesc = rawPin.length > 490 ? rawPin.slice(0, 487).trim() + "…" : rawPin;
+            return {
+              platform: target.platform,
+              postTypeId: target.postTypeId,
+              postTypeLabel: target.postTypeLabel,
+              title: `${sourceTitle} (Checklist Pin)`,
+              content: pinDesc,
+              formatNote: `Step-by-step Checklist Pin (${pinDesc.length}/500 chars)`,
+            };
+          }
+          const pinRaw = `${sourceTitle} — ${keyPoints.slice(0, 2).join(" ")} Save this Idea Pin checklist for your workflow.`;
+          const pinDesc = pinRaw.length > 490 ? pinRaw.slice(0, 487).trim() + "…" : pinRaw;
+          return {
+            platform: target.platform,
+            postTypeId: target.postTypeId,
+            postTypeLabel: target.postTypeLabel,
+            title: sourceTitle,
+            content: pinDesc,
+            formatNote: `SEO Pinterest Pin (${pinDesc.length}/500 chars)`,
+          };
+        }
+
+        if (target.platform === "reddit") {
+          if (target.postTypeId === "case_study") {
+            const caseStudy = `**Context & Setup**\n${hookSentence}\n\n**What We Tested & Observed**\n${keyPoints
+              .slice(0, 4)
+              .map((p, i) => `${i + 1}. ${p.replace(/^(\d+[.)]\s*|[-•✓▸]\s*)/, "")}`)
+              .join("\n")}\n\n**Key Takeaway**\nConsistency and execution mattered more than complexity. Happy to share exact metrics or answer questions in the comments.`;
+            return {
+              platform: target.platform,
+              postTypeId: target.postTypeId,
+              postTypeLabel: target.postTypeLabel,
+              title: `[Case Study] ${sourceTitle}`,
+              content: caseStudy,
+              formatNote: "Tactical Markdown case study for niche subreddits",
+            };
+          }
+          const redditPost = `TL;DR: ${hookSentence}\n\nWe tested this across recent workflows and documented what actually worked without fluff:\n\n${keyPoints
+            .slice(0, 4)
+            .map((p) => `- ${p.replace(/^(\d+[.)]\s*|[-•✓▸]\s*)/, "")}`)
+            .join("\n")}\n\nCurious how others in this community are handling this—what has worked best for you so far?`;
+          return {
+            platform: target.platform,
+            postTypeId: target.postTypeId,
+            postTypeLabel: target.postTypeLabel,
+            title: `${sourceTitle} — breakdown & lessons learned`,
+            content: redditPost,
+            formatNote: "No-hype Markdown discussion formatted for subreddits",
+          };
+        }
+
+        if (target.platform === "youtube") {
+          const ytCommunity = `${sourceTitle}\n\n${hookSentence}\n\nQuick breakdown for the community:\n${keyPoints
+            .slice(0, 3)
+            .map((p) => `• ${p.replace(/^(\d+[.)]\s*|[-•✓▸]\s*)/, "")}`)
+            .join("\n")}\n\nVote or drop a comment—what part of this resonates most with your workflow?`;
+          return {
+            platform: target.platform,
+            postTypeId: "community_post",
+            postTypeLabel: target.postTypeLabel || "Community Post",
+            title: sourceTitle,
+            content: ytCommunity,
+            formatNote: "YouTube Community Tab post + engagement prompt",
+          };
+        }
+
+        // LinkedIn fallback
+        if (target.postTypeId === "linkedin_carousel") {
+          const liSlides = [
+            `SLIDE 1 (Cover): ${sourceTitle}`,
+            ...keyPoints.slice(0, 4).map((p, i) => `SLIDE ${i + 2}: ${p.replace(/^(\d+[.)]\s*|[-•✓▸]\s*)/, "")}`),
+            `SLIDE ${Math.min(6, keyPoints.slice(0, 4).length + 2)} (Summary & CTA): Which slide resonated most? Comment below.`,
+          ];
+          return {
+            platform: target.platform,
+            postTypeId: target.postTypeId,
+            postTypeLabel: target.postTypeLabel,
+            title: `${sourceTitle} (LinkedIn Carousel)`,
+            content: liSlides.join("\n\n"),
+            formatNote: `${liSlides.length}-slide LinkedIn B2B carousel outline`,
+          };
+        }
+
+        const liPost = `${sourceTitle}\n\n${cleanLines.join("\n\n")}\n\nWhat would you add to this framework?`;
+        return {
+          platform: target.platform,
+          postTypeId: target.postTypeId,
+          postTypeLabel: target.postTypeLabel,
+          title: sourceTitle,
+          content: liPost,
+          formatNote: "LinkedIn narrative post format",
+        };
+      };
+
+      const clampShort = (text: string, maxLen: number): string => {
+        const cleaned = text.trim();
+        if (cleaned.length <= maxLen) return cleaned;
+        const sliced = cleaned.slice(0, maxLen - 1);
+        const lastSpace = sliced.lastIndexOf(" ");
+        return (lastSpace > Math.floor(maxLen * 0.5) ? sliced.slice(0, lastSpace) : sliced).trim() + "…";
+      };
+
+      const prompt = `You are an expert social media strategist and copywriter for BrandPilot AI.
+Repurpose the following ${sourcePlatform} post into native, high-performing posts for the exact requested target platforms and post types.
+
+SOURCE TITLE: ${sourceTitle}
+SOURCE CONTENT:
+"""
+${sourceContent.substring(0, 4000)}
+"""
+
+REQUESTED TARGETS:
+${targets.map((t, i) => `${i + 1}. platform="${t.platform}", postTypeId="${t.postTypeId}", postTypeLabel="${t.postTypeLabel}"`).join("\n")}
+
+CRITICAL FORMATTING RULES PER TARGET:
+- If platform is "x" and postTypeId is "thread_tweet": Convert the content into a 4 to 6 tweet viral X thread. Every single tweet in the "tweets" array MUST be strictly under 275 characters, numbered ("1/6 ...", "2/6 ..."), with Tweet 1 as an irresistible hook and the last tweet as a crisp takeaway/CTA. Also set "content" to the tweets joined by "\\n\\n".
+- If platform is "x" and postTypeId is "single_tweet": Output one crisp, standalone takeaway tweet strictly under 275 characters in both "content" and "tweets" (1-element array).
+- If platform is "x" and postTypeId is "hot_take": Output one bold, contrarian conversation-starter tweet strictly under 275 characters in both "content" and "tweets" (1-element array).
+- If platform is "instagram" and postTypeId is "caption_hashtags": Write an engaging, storytelling Instagram caption with scannable line breaks, a save/comment CTA, and 5-8 niche hashtags.
+- If platform is "instagram" and postTypeId is "carousel_slides": Structure as SLIDE 1 (Cover Hook), SLIDE 2..5 (Key Takeaways), and FINAL SLIDE (CTA).
+- If platform is "instagram" and postTypeId is "reel_script": Write a spoken 30-45s Reel script with [HOOK 0-3s], [BODY 3-30s] visual/spoken cues, and [CTA 30-40s].
+- If platform is "youtube" and postTypeId is "community_post": Format natively as a YouTube Community Tab text post with a strong hook, scannable takeaways, and an engagement question (never write a video or Shorts script).
+- If platform is "pinterest" and postTypeId is "idea_pin": Keep "content" strictly under 480 characters, keyword-rich, actionable SEO Idea Pin description.
+- If platform is "pinterest" and postTypeId is "graphic_pin": Keep "content" strictly under 480 characters formatted as a concise Step-by-Step Checklist Pin summary.
+- If platform is "reddit" and postTypeId is "subreddit_discussion": Remove marketing hype, hashtags, and self-promotion. Write authentic community-friendly Markdown with a TL;DR and an open discussion question.
+- If platform is "reddit" and postTypeId is "case_study": Write a tactical, transparent Markdown case study (Context, What We Tested, Takeaways) with zero promotional fluff.
+- If platform is "linkedin" and postTypeId is "thought_leadership": Format with punchy hook lines, scannable B2B spacing, and a closing question.
+- If platform is "linkedin" and postTypeId is "linkedin_carousel": Structure as SLIDE 1..N multi-slide B2B framework outline ready for document carousel upload.
+
+Return a JSON array with one entry per requested target, matching its exact platform, postTypeId, and postTypeLabel.`;
+
+      try {
+        const text = await generateWithFallback(prompt, {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                platform: { type: Type.STRING },
+                postTypeId: { type: Type.STRING },
+                postTypeLabel: { type: Type.STRING },
+                title: { type: Type.STRING },
+                content: { type: Type.STRING },
+                tweets: { type: Type.ARRAY, items: { type: Type.STRING } },
+                formatNote: { type: Type.STRING },
+              },
+              required: ["platform", "postTypeId", "postTypeLabel", "title", "content", "formatNote"],
+            },
+          },
+        });
+        const parsed = JSON.parse(text);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return targets.map((target) => {
+            const match = parsed.find(
+              (item: Record<string, unknown>) =>
+                String(item.platform || "").toLowerCase() === target.platform.toLowerCase() &&
+                String(item.postTypeId || "").toLowerCase() === target.postTypeId.toLowerCase()
+            ) || parsed.find(
+              (item: Record<string, unknown>) =>
+                String(item.platform || "").toLowerCase() === target.platform.toLowerCase()
+            );
+
+            if (!match || typeof match.content !== "string" || !match.content.trim()) {
+              return buildFallbackRepurpose(target);
+            }
+
+            const rawTitle = typeof match.title === "string" && match.title.trim()
+              ? match.title.trim()
+              : sourceTitle;
+            const rawFormatNote = typeof match.formatNote === "string" && match.formatNote.trim()
+              ? match.formatNote.trim()
+              : `${target.postTypeLabel} adaptation`;
+
+            if (target.platform === "x") {
+              if (target.postTypeId === "thread_tweet") {
+                const rawTweets: string[] = Array.isArray(match.tweets) && match.tweets.length > 0
+                  ? match.tweets.map((tw: unknown) => clampShort(String(tw || ""), 280)).filter(Boolean)
+                  : match.content
+                      .split(/\n{2,}/)
+                      .map((tw: string) => clampShort(tw, 280))
+                      .filter(Boolean);
+                const normalizedTweets = rawTweets.length > 0
+                  ? rawTweets
+                  : (buildFallbackRepurpose(target).tweets || [clampShort(match.content, 280)]);
+                return {
+                  platform: target.platform,
+                  postTypeId: target.postTypeId,
+                  postTypeLabel: target.postTypeLabel,
+                  title: rawTitle,
+                  content: normalizedTweets.join("\n\n"),
+                  tweets: normalizedTweets,
+                  formatNote: `${normalizedTweets.length}-part X thread · Each tweet ≤ 280 chars`,
+                };
+              }
+              const singleTweet = clampShort(
+                Array.isArray(match.tweets) && match.tweets[0] ? String(match.tweets[0]) : match.content,
+                280
+              );
+              return {
+                platform: target.platform,
+                postTypeId: target.postTypeId,
+                postTypeLabel: target.postTypeLabel,
+                title: rawTitle,
+                content: singleTweet,
+                tweets: [singleTweet],
+                formatNote: `${target.postTypeLabel} · ${singleTweet.length}/280 chars`,
+              };
+            }
+
+            if (target.platform === "pinterest") {
+              const pinContent = clampShort(match.content, 495);
+              return {
+                platform: target.platform,
+                postTypeId: target.postTypeId,
+                postTypeLabel: target.postTypeLabel,
+                title: rawTitle,
+                content: pinContent,
+                formatNote: `${target.postTypeLabel} (${pinContent.length}/500 chars)`,
+              };
+            }
+
+            return {
+              platform: target.platform,
+              postTypeId: target.postTypeId,
+              postTypeLabel: target.postTypeLabel,
+              title: rawTitle,
+              content: match.content.trim(),
+              formatNote: rawFormatNote,
+            };
+          });
+        }
+      } catch (err) {
+        console.warn("[GeminiServer] repurposeForPlatforms API error, using smart contextual converter:", err);
+      }
+
+      return targets.map(buildFallbackRepurpose);
     }
 
     default: {

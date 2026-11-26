@@ -1,3 +1,4 @@
+import axios from "axios";
 import { PlatformPublisher, PublishPayload, PublishResult, PlatformCredentials } from "./types.js";
 
 export class YouTubePublisher implements PlatformPublisher {
@@ -10,12 +11,12 @@ export class YouTubePublisher implements PlatformPublisher {
   } {
     const token = customCreds?.accessToken || process.env.YOUTUBE_ACCESS_TOKEN || "";
     const channelId = customCreds?.authorUrn || process.env.YOUTUBE_CHANNEL_ID || "";
-    const isSandbox = customCreds?.isSandboxMode ?? (!token || !channelId);
+    const isSandbox = customCreds?.isSandboxMode ?? !token;
     return { token, channelId, isSandbox };
   }
 
   async verifyCredentials(customCreds?: PlatformCredentials) {
-    const { isSandbox } = this.getEffectiveCredentials(customCreds);
+    const { token, channelId, isSandbox } = this.getEffectiveCredentials(customCreds);
 
     if (isSandbox) {
       return {
@@ -24,19 +25,57 @@ export class YouTubePublisher implements PlatformPublisher {
         accountDetails: {
           id: "yt_channel_sandbox",
           name: "BrandPilot Media Studio",
-          urn: "UC_brandpilot_creator_official",
+          urn: channelId || "UC_brandpilot_creator_official",
         },
       };
     }
 
-    return {
-      valid: true,
-      message: "YouTube Studio API configured.",
-      accountDetails: {
-        id: "yt_channel_live",
-        name: "Verified YouTube Channel",
-      },
-    };
+    if (!token) {
+      return {
+        valid: false,
+        message: "No YouTube OAuth Access Token provided.",
+      };
+    }
+
+    try {
+      const response = await axios.get("https://www.googleapis.com/youtube/v3/channels", {
+        params: {
+          part: "snippet,statistics",
+          mine: true,
+        },
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        timeout: 8000,
+      });
+
+      const channel = response.data?.items?.[0];
+      if (!channel) {
+        return {
+          valid: false,
+          message: "No YouTube channel found for the provided OAuth token.",
+        };
+      }
+
+      const customUrl = channel.snippet?.customUrl;
+      return {
+        valid: true,
+        message: `Connected to YouTube channel ${channel.snippet?.title || "YouTube Creator"}!`,
+        accountDetails: {
+          id: channel.id,
+          name: channel.snippet?.title,
+          avatarUrl: channel.snippet?.thumbnails?.default?.url,
+          urn: customUrl || channel.id,
+        },
+      };
+    } catch (error: unknown) {
+      const axiosErr = error as { response?: { data?: { error?: { message?: string } } }; message?: string };
+      const msg = axiosErr.response?.data?.error?.message || axiosErr.message || "Failed to verify YouTube OAuth token";
+      return {
+        valid: false,
+        message: `YouTube API error: ${msg}`,
+      };
+    }
   }
 
   async publish(payload: PublishPayload, customCreds?: PlatformCredentials): Promise<PublishResult> {

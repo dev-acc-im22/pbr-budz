@@ -14,10 +14,10 @@ import {
 import {
   ConnectedChannel,
   SocialPlatformId,
-  getConnectedChannels,
-  toggleChannelConnection,
-  updateChannelDetails,
+  disconnectChannel,
+  subscribeToConnectedChannels,
 } from "@/services/socialChannelsService";
+import { disconnectPlatformAccount } from "@/services/firebaseService";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 
@@ -28,12 +28,12 @@ interface ConnectedChannelsBarProps {
 }
 
 const ASSIST_TOOLS = [
-  { id: "linkedin", name: "LinkedIn Assist", path: "/tools/linkedin-assist", icon: "in", color: "#0a66c2", desc: "Post writer, carousels & hook optimizer" },
-  { id: "x", name: "X (Twitter) Assist", path: "/tools/x-assist", icon: "𝕏", color: "#0f1419", desc: "Viral thread maker & hook tester" },
-  { id: "instagram", name: "Instagram Assist", path: "/tools/instagram-assist", icon: "IG", color: "#e1306c", desc: "Captions, hashtags & reel scripts" },
-  { id: "youtube", name: "YouTube Assist", path: "/tools/youtube-assist", icon: "YT", color: "#ef4444", desc: "Video script outlines & SEO titles" },
-  { id: "pinterest", name: "Pinterest Assist", path: "/tools/pinterest-assist", icon: "Pin", color: "#e60023", desc: "SEO pin copy & board blueprints" },
-  { id: "reddit", name: "Reddit Assist", path: "/tools/reddit-assist", icon: "rd", color: "#ff4500", desc: "High-karma cases & AMA frameworks" },
+  { id: "linkedin", name: "LinkedIn Assist", path: "/linkedin-assist", icon: "in", color: "#0a66c2", desc: "Post writer, carousels & hook optimizer" },
+  { id: "x", name: "X (Twitter) Assist", path: "/x-assist", icon: "𝕏", color: "#0f1419", desc: "Viral thread maker & hook tester" },
+  { id: "instagram", name: "Instagram Assist", path: "/instagram-assist", icon: "IG", color: "#e1306c", desc: "Captions, hashtags & reel scripts" },
+  { id: "youtube", name: "YouTube Assist", path: "/youtube-assist", icon: "YT", color: "#ef4444", desc: "Video script outlines & SEO titles" },
+  { id: "pinterest", name: "Pinterest Assist", path: "/pinterest-assist", icon: "Pin", color: "#e60023", desc: "SEO pin copy & board blueprints" },
+  { id: "reddit", name: "Reddit Assist", path: "/reddit-assist", icon: "rd", color: "#ff4500", desc: "High-karma cases & AMA frameworks" },
 ];
 
 export const ConnectedChannelsBar: React.FC<ConnectedChannelsBarProps> = ({
@@ -45,15 +45,11 @@ export const ConnectedChannelsBar: React.FC<ConnectedChannelsBarProps> = ({
   const [channels, setChannels] = useState<ConnectedChannel[]>([]);
   const [showManageDrawer, setShowManageDrawer] = useState(false);
   const [showAssistMenu, setShowAssistMenu] = useState(false);
-  const [editingPlatform, setEditingPlatform] = useState<SocialPlatformId | null>(null);
-  const [editHandle, setEditHandle] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    setChannels(getConnectedChannels());
-    const handleUpdate = () => setChannels(getConnectedChannels());
-    window.addEventListener("brandpilot_channels_updated", handleUpdate);
-    return () => window.removeEventListener("brandpilot_channels_updated", handleUpdate);
+    const unsub = subscribeToConnectedChannels(setChannels);
+    return () => unsub();
   }, []);
 
   // Close assist menu on outside click
@@ -69,28 +65,15 @@ export const ConnectedChannelsBar: React.FC<ConnectedChannelsBarProps> = ({
 
   const connectedCount = channels.filter((c) => c.isConnected).length;
 
-  const handleToggle = (id: SocialPlatformId, e: React.MouseEvent) => {
+  const handleToggle = async (channel: ConnectedChannel, e: React.MouseEvent) => {
     e.stopPropagation();
-    const updated = toggleChannelConnection(id);
-    setChannels(updated);
-    const channel = updated.find((c) => c.id === id);
-    if (channel?.isConnected) {
-      toast.success(`${channel.name} connected successfully!`);
+    if (channel.isConnected) {
+      await disconnectPlatformAccount(channel.id);
+      await disconnectChannel(channel.id);
+      toast.info(`${channel.name} disconnected.`);
     } else {
-      toast.info(`${channel?.name} disconnected.`);
+      navigate(`/connect/${channel.id}?next=/tools/scheduling-calendar`);
     }
-  };
-
-  const handleSaveHandle = (id: SocialPlatformId) => {
-    if (!editHandle.trim()) {
-      setEditingPlatform(null);
-      return;
-    }
-    const formatted = editHandle.startsWith("@") || editHandle.startsWith("u/") ? editHandle : `@${editHandle}`;
-    const updated = updateChannelDetails(id, { handle: formatted, isConnected: true });
-    setChannels(updated);
-    setEditingPlatform(null);
-    toast.success(`Updated handle for ${id}!`);
   };
 
   const getBadgeText = (id: SocialPlatformId) => {
@@ -275,51 +258,26 @@ export const ConnectedChannelsBar: React.FC<ConnectedChannelsBarProps> = ({
                     </span>
                     <div className="min-w-0">
                       <h4 className="text-xs font-bold text-slate-900 truncate">{channel.name}</h4>
-                      {editingPlatform === channel.id ? (
-                        <div className="flex items-center gap-1 mt-0.5">
-                          <input
-                            type="text"
-                            value={editHandle}
-                            onChange={(e) => setEditHandle(e.target.value)}
-                            placeholder="@handle"
-                            className="text-[11px] border border-slate-300 rounded px-1.5 py-0.5 w-24 outline-none"
-                            autoFocus
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") handleSaveHandle(channel.id);
-                              if (e.key === "Escape") setEditingPlatform(null);
-                            }}
-                          />
-                          <button
-                            onClick={() => handleSaveHandle(channel.id)}
-                            className="text-[10px] font-bold text-indigo-600 hover:underline"
-                          >
-                            Save
-                          </button>
-                        </div>
-                      ) : (
-                        <span
-                          onClick={() => {
-                            setEditingPlatform(channel.id);
-                            setEditHandle(channel.handle);
-                          }}
-                          className="text-[11px] text-slate-500 truncate block hover:text-indigo-600 cursor-pointer font-medium"
-                          title="Click to edit handle"
-                        >
-                          {channel.handle} ✎
-                        </span>
-                      )}
+                      <button
+                        type="button"
+                        onClick={() => navigate(`/connect/${channel.id}?next=/tools/scheduling-calendar`)}
+                        className="text-[11px] text-slate-500 truncate block hover:text-indigo-600 cursor-pointer font-medium text-left"
+                        title="Authenticate or switch account"
+                      >
+                        {channel.isConnected ? channel.handle : "Authenticate account →"}
+                      </button>
                     </div>
                   </div>
 
                   <button
-                    onClick={(e) => handleToggle(channel.id, e)}
+                    onClick={(e) => handleToggle(channel, e)}
                     className={`text-[10px] font-bold px-2.5 py-1 rounded-full transition-colors cursor-pointer shrink-0 ${
                       channel.isConnected
                         ? "bg-emerald-50 text-emerald-700 hover:bg-rose-50 hover:text-rose-700 border border-emerald-200"
-                        : "bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700 border border-slate-200"
+                        : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100 border border-indigo-200"
                     }`}
                   >
-                    {channel.isConnected ? "Connected" : "+ Connect"}
+                    {channel.isConnected ? "Connected" : "+ Authenticate"}
                   </button>
                 </div>
 

@@ -1,10 +1,122 @@
 import express from "express";
 import { createServer as createViteServer } from "vite";
 import path from "path";
+import crypto from "crypto";
+import axios from "axios";
 import cron from "node-cron";
-import { publishingEngine } from "./server/publishingEngine";
+import { publishingEngine, VerifiedAccountInfo } from "./server/publishingEngine";
 import { getPublisher } from "./server/publishers/index";
 import { handleGeminiAction } from "./server/geminiServer";
+
+const VALID_SOCIAL_PLATFORMS = ["linkedin", "instagram", "x", "youtube", "pinterest", "reddit"] as const;
+type ValidSocialPlatform = (typeof VALID_SOCIAL_PLATFORMS)[number];
+
+const isValidPlatform = (val: unknown): val is ValidSocialPlatform =>
+  typeof val === "string" && (VALID_SOCIAL_PLATFORMS as readonly string[]).includes(val);
+
+const sanitizeSafeHttpUrl = (raw?: string): string => {
+  if (!raw || typeof raw !== "string") return "";
+  const trimmed = raw.trim();
+  if (!trimmed) return "";
+  try {
+    const parsed = new URL(trimmed.startsWith("http://") || trimmed.startsWith("https://") ? trimmed : `https://${trimmed}`);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return "";
+    return parsed.toString();
+  } catch {
+    return "";
+  }
+};
+
+const DEV_APP_URL = "https://ais-dev-4zigsuioqznuvxgyav6bnv-367217140407.asia-southeast1.run.app";
+const SHARED_APP_URL = "https://ais-pre-4zigsuioqznuvxgyav6bnv-367217140407.asia-southeast1.run.app";
+
+const getBaseAppUrl = (): string => {
+  const configured = process.env.APP_URL?.trim();
+  if (configured) return configured.replace(/\/+$/, "");
+  return DEV_APP_URL;
+};
+
+interface OAuthPlatformConfig {
+  clientId?: string;
+  clientSecret?: string;
+  authorizeUrl: string;
+  tokenUrl: string;
+  scope: string;
+  clientIdEnv: string;
+  clientSecretEnv: string;
+  usePkce?: boolean;
+}
+
+const getOAuthConfig = (platform: ValidSocialPlatform): OAuthPlatformConfig => {
+  switch (platform) {
+    case "linkedin":
+      return {
+        clientId: process.env.LINKEDIN_CLIENT_ID,
+        clientSecret: process.env.LINKEDIN_CLIENT_SECRET,
+        authorizeUrl: "https://www.linkedin.com/oauth/v2/authorization",
+        tokenUrl: "https://www.linkedin.com/oauth/v2/accessToken",
+        scope: "openid profile email w_member_social",
+        clientIdEnv: "LINKEDIN_CLIENT_ID",
+        clientSecretEnv: "LINKEDIN_CLIENT_SECRET",
+      };
+    case "x":
+      return {
+        clientId: process.env.X_CLIENT_ID,
+        clientSecret: process.env.X_CLIENT_SECRET,
+        authorizeUrl: "https://twitter.com/i/oauth2/authorize",
+        tokenUrl: "https://api.twitter.com/2/oauth2/token",
+        scope: "tweet.read tweet.write users.read offline.access",
+        clientIdEnv: "X_CLIENT_ID",
+        clientSecretEnv: "X_CLIENT_SECRET",
+        usePkce: true,
+      };
+    case "instagram":
+      return {
+        clientId: process.env.INSTAGRAM_CLIENT_ID,
+        clientSecret: process.env.INSTAGRAM_CLIENT_SECRET,
+        authorizeUrl: "https://www.facebook.com/v19.0/dialog/oauth",
+        tokenUrl: "https://graph.facebook.com/v19.0/oauth/access_token",
+        scope: "instagram_basic,instagram_content_publish,pages_show_list",
+        clientIdEnv: "INSTAGRAM_CLIENT_ID",
+        clientSecretEnv: "INSTAGRAM_CLIENT_SECRET",
+      };
+    case "youtube":
+      return {
+        clientId: process.env.YOUTUBE_CLIENT_ID,
+        clientSecret: process.env.YOUTUBE_CLIENT_SECRET,
+        authorizeUrl: "https://accounts.google.com/o/oauth2/v2/auth",
+        tokenUrl: "https://oauth2.googleapis.com/token",
+        scope: "https://www.googleapis.com/auth/youtube.readonly https://www.googleapis.com/auth/youtube.force-ssl",
+        clientIdEnv: "YOUTUBE_CLIENT_ID",
+        clientSecretEnv: "YOUTUBE_CLIENT_SECRET",
+      };
+    case "pinterest":
+      return {
+        clientId: process.env.PINTEREST_CLIENT_ID,
+        clientSecret: process.env.PINTEREST_CLIENT_SECRET,
+        authorizeUrl: "https://www.pinterest.com/oauth/",
+        tokenUrl: "https://api.pinterest.com/v5/oauth/token",
+        scope: "boards:read,pins:read,pins:write,user_accounts:read",
+        clientIdEnv: "PINTEREST_CLIENT_ID",
+        clientSecretEnv: "PINTEREST_CLIENT_SECRET",
+      };
+    case "reddit":
+      return {
+        clientId: process.env.REDDIT_CLIENT_ID,
+        clientSecret: process.env.REDDIT_CLIENT_SECRET,
+        authorizeUrl: "https://www.reddit.com/api/v1/authorize",
+        tokenUrl: "https://www.reddit.com/api/v1/access_token",
+        scope: "identity submit read",
+        clientIdEnv: "REDDIT_CLIENT_ID",
+        clientSecretEnv: "REDDIT_CLIENT_SECRET",
+      };
+  }
+};
+
+const oauthStateStore = new Map<
+  string,
+  { platform: ValidSocialPlatform; codeVerifier?: string; expiresAt: number }
+>();
 
 async function startServer() {
   const app = express();
@@ -73,12 +185,18 @@ async function startServer() {
 
   app.get("/api/publish/credentials", (req, res) => {
     const platform = (req.query.platform as string) || "linkedin";
+    if (!isValidPlatform(platform)) {
+      return res.status(400).json({ success: false, error: "Unsupported platform" });
+    }
     res.json(publishingEngine.getCredentials(platform));
   });
 
   app.post("/api/publish/credentials", (req, res) => {
     try {
       const { platform = "linkedin", accessToken, authorUrn, isSandboxMode } = req.body;
+      if (!isValidPlatform(platform)) {
+        return res.status(400).json({ success: false, error: "Unsupported platform" });
+      }
       const updated = publishingEngine.setCredentials(platform, {
         accessToken,
         authorUrn,
@@ -91,9 +209,149 @@ async function startServer() {
     }
   });
 
+  app.post("/api/publish/authenticate", async (req, res) => {
+    try {
+      const {
+        platform,
+        handle,
+        displayName,
+        accountEmail,
+        profileUrl,
+        authMethod = "account_login",
+        accessToken,
+        authorUrn,
+      } = req.body || {};
+
+      if (!isValidPlatform(platform)) {
+        return res.status(400).json({ success: false, message: "Invalid social platform specified." });
+      }
+
+      const trimmedHandle = typeof handle === "string" ? handle.trim().slice(0, 120) : "";
+      const trimmedName = typeof displayName === "string" ? displayName.trim().slice(0, 120) : "";
+      const trimmedEmail = typeof accountEmail === "string" ? accountEmail.trim().slice(0, 160) : "";
+      const safeProfileUrl = sanitizeSafeHttpUrl(profileUrl);
+      const cleanToken = typeof accessToken === "string" ? accessToken.trim() : "";
+      const cleanUrn = typeof authorUrn === "string" ? authorUrn.trim().slice(0, 180) : "";
+
+      if (cleanToken) {
+        const publisher = getPublisher(platform);
+        const verification = await publisher.verifyCredentials({
+          accessToken: cleanToken,
+          authorUrn: cleanUrn || trimmedHandle,
+          isSandboxMode: false,
+        });
+
+        if (!verification.valid) {
+          return res.status(400).json({
+            success: false,
+            verified: false,
+            message: verification.message || "Platform API rejected the access token.",
+          });
+        }
+
+        const resolvedUrn = verification.accountDetails?.urn || cleanUrn || trimmedHandle;
+        const resolvedName = verification.accountDetails?.name || trimmedName || resolvedUrn || trimmedHandle;
+        const resolvedHandle =
+          trimmedHandle ||
+          (verification.accountDetails?.urn?.startsWith("@") || verification.accountDetails?.urn?.startsWith("u/")
+            ? verification.accountDetails.urn
+            : resolvedName);
+
+        publishingEngine.setCredentials(platform, {
+          accessToken: cleanToken,
+          authorUrn: resolvedUrn,
+          isSandboxMode: false,
+        });
+
+        const verifiedAccount: VerifiedAccountInfo = {
+          platform,
+          handle: resolvedHandle,
+          displayName: resolvedName,
+          accountEmail: verification.accountDetails?.email || trimmedEmail,
+          profileUrl: safeProfileUrl,
+          avatarUrl: verification.accountDetails?.avatarUrl,
+          authMethod: "api_token",
+          isVerified: true,
+          isLiveApiConnected: true,
+          verifiedAt: new Date().toISOString(),
+        };
+        publishingEngine.setVerifiedAccount(platform, verifiedAccount);
+
+        return res.json({
+          success: true,
+          verified: true,
+          isLiveApiConnected: true,
+          message: verification.message,
+          accountDetails: verification.accountDetails,
+          verifiedAccount,
+          credentials: publishingEngine.getCredentials(platform),
+        });
+      }
+
+      if (!trimmedHandle || !trimmedName) {
+        return res.status(400).json({
+          success: false,
+          verified: false,
+          message: "Account handle and display name are required to verify ownership.",
+        });
+      }
+
+      const normalizedMethod =
+        authMethod === "oauth" || authMethod === "api_token" ? authMethod : "account_login";
+
+      publishingEngine.setCredentials(platform, {
+        accessToken: "",
+        authorUrn: cleanUrn || trimmedHandle,
+        isSandboxMode: true,
+      });
+
+      const verifiedAccount: VerifiedAccountInfo = {
+        platform,
+        handle: trimmedHandle,
+        displayName: trimmedName,
+        accountEmail: trimmedEmail,
+        profileUrl: safeProfileUrl,
+        authMethod: normalizedMethod,
+        isVerified: true,
+        isLiveApiConnected: false,
+        verifiedAt: new Date().toISOString(),
+      };
+      publishingEngine.setVerifiedAccount(platform, verifiedAccount);
+
+      return res.json({
+        success: true,
+        verified: true,
+        isLiveApiConnected: false,
+        message: `Authenticated ${trimmedName} (${trimmedHandle}) for ${platform} scheduling.`,
+        verifiedAccount,
+        credentials: publishingEngine.getCredentials(platform),
+      });
+    } catch (error: unknown) {
+      const err = error as Error;
+      return res.status(500).json({ success: false, message: err.message || "Authentication failed" });
+    }
+  });
+
+  app.post("/api/publish/disconnect", (req, res) => {
+    try {
+      const { platform } = req.body || {};
+      if (!isValidPlatform(platform)) {
+        return res.status(400).json({ success: false, error: "Unsupported platform" });
+      }
+      const credentials = publishingEngine.clearCredentials(platform);
+      res.json({ success: true, credentials });
+    } catch (error: unknown) {
+      const err = error as Error;
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
   app.post("/api/publish/test-connection", async (req, res) => {
     try {
       const { platform = "linkedin", accessToken, authorUrn, isSandboxMode } = req.body;
+      if (!isValidPlatform(platform)) {
+        return res.status(400).json({ valid: false, message: "Unsupported platform" });
+      }
       const publisher = getPublisher(platform);
       const creds = accessToken || authorUrn !== undefined ? { accessToken, authorUrn, isSandboxMode } : undefined;
       const result = await publisher.verifyCredentials(creds);
@@ -103,6 +361,223 @@ async function startServer() {
       res.status(500).json({ valid: false, message: err.message });
     }
   });
+
+  // Third-Party OAuth Popup Endpoints (External Provider URL Directly)
+  app.get("/api/oauth/:platform/url", (req, res) => {
+    const platformParam = req.params.platform;
+    if (!isValidPlatform(platformParam)) {
+      return res.status(400).json({ configured: false, error: "Unsupported platform" });
+    }
+
+    const cfg = getOAuthConfig(platformParam);
+    const appUrl = getBaseAppUrl();
+    const callbackPath = `/api/oauth/${platformParam}/callback`;
+
+    if (!cfg.clientId || !cfg.clientSecret) {
+      return res.json({
+        configured: false,
+        platform: platformParam,
+        requiredEnvVars: [cfg.clientIdEnv, cfg.clientSecretEnv],
+        callbackUrls: {
+          dev: `${DEV_APP_URL}${callbackPath}`,
+          shared: `${SHARED_APP_URL}${callbackPath}`,
+        },
+      });
+    }
+
+    const state = crypto.randomBytes(24).toString("hex");
+    const redirectUri = `${appUrl}${callbackPath}`;
+
+    const params = new URLSearchParams({
+      response_type: "code",
+      client_id: cfg.clientId,
+      redirect_uri: redirectUri,
+      scope: cfg.scope,
+      state,
+    });
+
+    let codeVerifier: string | undefined;
+    if (cfg.usePkce) {
+      codeVerifier = crypto.randomBytes(32).toString("base64url");
+      const challenge = crypto.createHash("sha256").update(codeVerifier).digest("base64url");
+      params.set("code_challenge", challenge);
+      params.set("code_challenge_method", "S256");
+    }
+
+    if (platformParam === "youtube") {
+      params.set("access_type", "offline");
+      params.set("prompt", "consent");
+    }
+    if (platformParam === "reddit") {
+      params.set("duration", "permanent");
+    }
+
+    oauthStateStore.set(state, {
+      platform: platformParam,
+      codeVerifier,
+      expiresAt: Date.now() + 10 * 60 * 1000,
+    });
+
+    return res.json({
+      configured: true,
+      platform: platformParam,
+      url: `${cfg.authorizeUrl}?${params.toString()}`,
+    });
+  });
+
+  const handleOAuthCallback = async (req: express.Request, res: express.Response) => {
+    const platformParam = req.params.platform;
+    const code = typeof req.query.code === "string" ? req.query.code : "";
+    const state = typeof req.query.state === "string" ? req.query.state : "";
+    const oauthError = typeof req.query.error === "string" ? req.query.error : "";
+
+    const renderCallbackHtml = (payload: Record<string, unknown>, statusText: string) => {
+      const safeJson = JSON.stringify(payload).replace(/</g, "\\u003c");
+      const safeText = statusText.replace(/[<>&"']/g, "");
+      return `<!DOCTYPE html>
+<html>
+  <head><title>BrandPilot AI Authentication</title></head>
+  <body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;background:#09090b;color:#f4f4f5;margin:0;">
+    <div style="text-align:center;max-width:420px;padding:24px;">
+      <p style="font-size:15px;font-weight:600;margin:0 0 8px;">${safeText}</p>
+      <p style="font-size:12px;color:#a1a1aa;margin:0;">You may close this window if it does not close automatically.</p>
+    </div>
+    <script>
+      (function () {
+        var payload = ${safeJson};
+        if (window.opener) {
+          window.opener.postMessage(payload, "*");
+          window.close();
+        } else {
+          window.location.href = "/connect/" + encodeURIComponent(payload.platform || "linkedin");
+        }
+      })();
+    </script>
+  </body>
+</html>`;
+    };
+
+    if (!isValidPlatform(platformParam)) {
+      return res.status(400).send(renderCallbackHtml({ type: "OAUTH_AUTH_ERROR", error: "Unsupported platform" }, "Unsupported platform."));
+    }
+
+    if (oauthError || !code || !state) {
+      return res.status(400).send(
+        renderCallbackHtml(
+          { type: "OAUTH_AUTH_ERROR", platform: platformParam, error: oauthError || "Authorization cancelled" },
+          "Authentication cancelled or incomplete."
+        )
+      );
+    }
+
+    const stored = oauthStateStore.get(state);
+    oauthStateStore.delete(state);
+    if (!stored || stored.platform !== platformParam || stored.expiresAt < Date.now()) {
+      return res.status(400).send(
+        renderCallbackHtml(
+          { type: "OAUTH_AUTH_ERROR", platform: platformParam, error: "Invalid or expired OAuth state" },
+          "Authentication session expired. Please try again."
+        )
+      );
+    }
+
+    const cfg = getOAuthConfig(platformParam);
+    if (!cfg.clientId || !cfg.clientSecret) {
+      return res.status(400).send(
+        renderCallbackHtml(
+          { type: "OAUTH_AUTH_ERROR", platform: platformParam, error: "OAuth credentials missing on server" },
+          "Server OAuth configuration missing."
+        )
+      );
+    }
+
+    try {
+      const redirectUri = `${getBaseAppUrl()}/api/oauth/${platformParam}/callback`;
+      const bodyParams = new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: redirectUri,
+      });
+
+      const headers: Record<string, string> = {
+        "Content-Type": "application/x-www-form-urlencoded",
+      };
+
+      if (platformParam === "x" || platformParam === "reddit" || platformParam === "pinterest") {
+        const basic = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString("base64");
+        headers.Authorization = `Basic ${basic}`;
+        if (stored.codeVerifier) {
+          bodyParams.set("code_verifier", stored.codeVerifier);
+        }
+        if (platformParam === "reddit") {
+          headers["User-Agent"] = "BrandPilotAI/1.0";
+        }
+      } else {
+        bodyParams.set("client_id", cfg.clientId);
+        bodyParams.set("client_secret", cfg.clientSecret);
+      }
+
+      const tokenRes = await axios.post(cfg.tokenUrl, bodyParams.toString(), { headers, timeout: 12000 });
+      const accessToken: string | undefined = tokenRes.data?.access_token;
+
+      if (!accessToken) {
+        throw new Error("No access token returned by provider.");
+      }
+
+      const publisher = getPublisher(platformParam);
+      const verification = await publisher.verifyCredentials({
+        accessToken,
+        isSandboxMode: false,
+      });
+
+      const accountName = verification.accountDetails?.name || `${platformParam} Account`;
+      const accountHandle = verification.accountDetails?.urn || accountName;
+
+      publishingEngine.setCredentials(platformParam, {
+        accessToken,
+        authorUrn: accountHandle,
+        isSandboxMode: false,
+      });
+
+      const verifiedAccount: VerifiedAccountInfo = {
+        platform: platformParam,
+        handle: accountHandle,
+        displayName: accountName,
+        accountEmail: verification.accountDetails?.email,
+        avatarUrl: verification.accountDetails?.avatarUrl,
+        authMethod: "oauth",
+        isVerified: true,
+        isLiveApiConnected: verification.valid,
+        verifiedAt: new Date().toISOString(),
+      };
+      publishingEngine.setVerifiedAccount(platformParam, verifiedAccount);
+
+      return res.send(
+        renderCallbackHtml(
+          {
+            type: "OAUTH_AUTH_SUCCESS",
+            platform: platformParam,
+            verifiedAccount,
+          },
+          `Authenticated ${accountName} successfully!`
+        )
+      );
+    } catch (error: unknown) {
+      const err = error as Error;
+      return res.status(500).send(
+        renderCallbackHtml(
+          {
+            type: "OAUTH_AUTH_ERROR",
+            platform: platformParam,
+            error: err.message || "OAuth token exchange failed",
+          },
+          "Authentication failed during token verification."
+        )
+      );
+    }
+  };
+
+  app.get(["/api/oauth/:platform/callback", "/api/oauth/:platform/callback/"], handleOAuthCallback);
 
   // Queue Slots Management
   app.get("/api/publish/queue-slots", (req, res) => {
