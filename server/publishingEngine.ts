@@ -286,46 +286,77 @@ class PublishingEngine {
     return this.queueSlots;
   }
 
-  public getNextAvailableSlot(): { nextSlotTime: string; formatted: string } {
-    const now = new Date();
+  public getNextAvailableSlot(tzOffsetMinutes?: number): { nextSlotTime: string; formatted: string } {
+    const nowMs = Date.now();
+    const hasOffset = typeof tzOffsetMinutes === "number" && Number.isFinite(tzOffsetMinutes);
+    const offsetMs = hasOffset ? tzOffsetMinutes * 60 * 1000 : 0;
+
     const occupiedTimestamps = Array.from(this.inMemoryQueue.values())
       .map((p) => (p.scheduledDate ? new Date(p.scheduledDate).getTime() : NaN))
       .filter((ts) => Number.isFinite(ts));
 
-    const isSlotOccupied = (candidate: Date) => {
-      const targetMs = candidate.getTime();
-      return occupiedTimestamps.some((ts) => Math.abs(ts - targetMs) < 15 * 60 * 1000);
+    const isSlotOccupied = (candidateMs: number) => {
+      return occupiedTimestamps.some((ts) => Math.abs(ts - candidateMs) < 15 * 60 * 1000);
     };
 
     const sortedSlots = [...this.queueSlots].sort((a, b) => a.time.localeCompare(b.time));
     let nextDate: Date | null = null;
+    let matchedHour = 9;
+    let matchedMinute = 0;
 
     for (let dayOffset = 0; dayOffset <= 30 && !nextDate; dayOffset++) {
-      const checkDate = new Date(now);
-      checkDate.setDate(now.getDate() + dayOffset);
-      const targetDay = checkDate.getDay();
+      let targetDay: number;
+      let year = 0;
+      let month = 0;
+      let dateNum = 0;
+      let checkLocalDate: Date | null = null;
+
+      if (hasOffset) {
+        const shifted = new Date(nowMs - offsetMs);
+        shifted.setUTCDate(shifted.getUTCDate() + dayOffset);
+        targetDay = shifted.getUTCDay();
+        year = shifted.getUTCFullYear();
+        month = shifted.getUTCMonth();
+        dateNum = shifted.getUTCDate();
+      } else {
+        checkLocalDate = new Date(nowMs);
+        checkLocalDate.setDate(checkLocalDate.getDate() + dayOffset);
+        targetDay = checkLocalDate.getDay();
+      }
 
       for (const slot of sortedSlots) {
         if (!Array.isArray(slot.days) || !slot.days.includes(targetDay)) continue;
         const [sH, sM] = String(slot.time || "09:00").split(":").map(Number);
         if (Number.isNaN(sH) || Number.isNaN(sM)) continue;
 
-        const candidate = new Date(checkDate);
-        candidate.setHours(sH, sM, 0, 0);
+        let candidateMs: number;
+        if (hasOffset) {
+          candidateMs = Date.UTC(year, month, dateNum, sH, sM, 0, 0) + offsetMs;
+        } else {
+          const candidate = new Date(checkLocalDate!);
+          candidate.setHours(sH, sM, 0, 0);
+          candidateMs = candidate.getTime();
+        }
 
-        if (candidate.getTime() <= now.getTime() + 5 * 60 * 1000) continue;
-        if (isSlotOccupied(candidate)) continue;
+        if (candidateMs <= nowMs + 5 * 60 * 1000) continue;
+        if (isSlotOccupied(candidateMs)) continue;
 
-        nextDate = candidate;
+        nextDate = new Date(candidateMs);
+        matchedHour = sH;
+        matchedMinute = sM;
         break;
       }
     }
 
+    const formatClock = (h24: number, m: number) => {
+      const period = h24 >= 12 ? "PM" : "AM";
+      const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+      return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${period}`;
+    };
+
     return {
-      nextSlotTime: nextDate ? nextDate.toISOString() : new Date(Date.now() + 3600000).toISOString(),
-      formatted: nextDate
-        ? nextDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
-        : "In 1 hour",
+      nextSlotTime: nextDate ? nextDate.toISOString() : new Date(nowMs + 3600000).toISOString(),
+      formatted: nextDate ? formatClock(matchedHour, matchedMinute) : "In 1 hour",
     };
   }
 

@@ -260,38 +260,43 @@ const SchedulingCalendar = () => {
   };
 
   const handleToggleDay = (slotIndex: number, dayIndex: number) => {
-    setTempSettings(prev => {
-      const newSlots = [...prev.timeSlots];
-      newSlots[slotIndex].days[dayIndex] = !newSlots[slotIndex].days[dayIndex];
-      return { ...prev, timeSlots: newSlots };
-    });
+    setTempSettings(prev => ({
+      ...prev,
+      timeSlots: prev.timeSlots.map((slot, idx) =>
+        idx === slotIndex
+          ? { ...slot, days: slot.days.map((d, dIdx) => (dIdx === dayIndex ? !d : d)) }
+          : slot
+      ),
+    }));
   };
 
   const handleTimeChange = (slotIndex: number, newTime: string) => {
     const parts = newTime.split(":");
     let hours = parseInt(parts[0], 10);
-    if (newTime.includes("PM") && hours < 12) hours += 12;
-    if (newTime.includes("AM") && hours === 12) hours = 0;
+    if (Number.isNaN(hours)) hours = 9;
+    if (newTime.toUpperCase().includes("PM") && hours < 12) hours += 12;
+    if (newTime.toUpperCase().includes("AM") && hours === 12) hours = 0;
 
-    setTempSettings(prev => {
-      const newSlots = [...prev.timeSlots];
-      newSlots[slotIndex].time = newTime;
-      newSlots[slotIndex].hours = hours;
-      return { ...prev, timeSlots: newSlots };
-    });
+    setTempSettings(prev => ({
+      ...prev,
+      timeSlots: prev.timeSlots.map((slot, idx) =>
+        idx === slotIndex ? { ...slot, time: newTime, hours } : slot
+      ),
+    }));
   };
 
   const handleDragStart = (e: React.DragEvent, post: Post) => {
-    e.dataTransfer.setData("postId", post.id!);
+    if (!post.id) return;
+    e.dataTransfer.setData("postId", post.id);
   };
 
-  const handleDrop = async (e: React.DragEvent, targetDate: Date, targetHour: number) => {
+  const handleDrop = async (e: React.DragEvent, targetDate: Date, targetHour: number, targetMinutes = 0) => {
     e.preventDefault();
     const postId = e.dataTransfer.getData("postId");
     if (!postId) return;
 
     const scheduledDate = new Date(targetDate);
-    scheduledDate.setHours(targetHour, 0, 0, 0);
+    scheduledDate.setHours(targetHour, targetMinutes, 0, 0);
 
     try {
       await updatePostSchedule(postId, scheduledDate);
@@ -322,12 +327,14 @@ const SchedulingCalendar = () => {
     }
   };
 
-  const handleSlotClick = (date: Date, hour: number) => {
+  const handleSlotClick = (date: Date, hour: number, minutes = 0) => {
     const d = new Date(date);
-    d.setHours(hour, 0, 0, 0);
+    d.setHours(hour, minutes, 0, 0);
+    const timeStr = `${String(hour).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
     setSelectedSlotDate(d);
     setSelectedSlotHour(hour);
     setGuidedInitialDate(d);
+    setGuidedInitialTime(timeStr);
     setGuidedInitialStep(3);
     setShowGuidedModal(true);
   };
@@ -587,7 +594,13 @@ const SchedulingCalendar = () => {
               </Link>
 
               <button 
-                onClick={() => setShowSettings(!showSettings)}
+                onClick={() => {
+                  setTempSettings({
+                    ...userSettings,
+                    timeSlots: userSettings.timeSlots.map((s) => ({ ...s, days: [...s.days] })),
+                  });
+                  setShowSettings(!showSettings);
+                }}
                 className="px-3 py-1.5 border border-slate-200 bg-white rounded-xl font-semibold text-xs text-slate-700 hover:bg-slate-50 transition-colors flex items-center gap-1.5 shadow-2xs"
               >
                 <Clock className="w-3.5 h-3.5 text-slate-500" /> Timing Slots
@@ -627,6 +640,7 @@ const SchedulingCalendar = () => {
             onScheduleForPlatform={(platformId) => {
               setGuidedInitialPlatform(platformId);
               setGuidedInitialDate(null);
+              setGuidedInitialTime(undefined);
               setGuidedInitialStep(2); // Direct to step 2 (Calendar) with platform selected
               setShowGuidedModal(true);
             }}
@@ -723,16 +737,18 @@ const SchedulingCalendar = () => {
                             .map((s, idx) => ({ s, idx }))
                             .filter((item) => item.s.days[dayIndex]);
 
-                          const getSlotMinutes = (s: { time: string; hours: number }) => {
+                          const getSlotHourMinute = (s: { time: string; hours: number }) => {
                             const m = String(s.time || "").match(/(\d+):(\d+)\s*(AM|PM)?/i);
-                            if (!m) return s.hours * 60;
+                            if (!m) return { hours: s.hours, minutes: 0 };
                             let h = parseInt(m[1], 10);
                             const mins = parseInt(m[2], 10);
                             const ampm = m[3]?.toUpperCase();
                             if (ampm === "PM" && h < 12) h += 12;
                             if (ampm === "AM" && h === 12) h = 0;
-                            return h * 60 + mins;
+                            return { hours: h, minutes: mins };
                           };
+
+                          const currentSlotHM = getSlotHourMinute(slot);
 
                           const postsInSlot = filteredScheduledPosts.filter((post) => {
                             if (!post.scheduledDate) return false;
@@ -742,7 +758,8 @@ const SchedulingCalendar = () => {
                             let nearestIdx = activeDaySlots[0]?.idx ?? j;
                             let minDiff = Infinity;
                             for (const item of activeDaySlots) {
-                              const diff = Math.abs(postMinutes - getSlotMinutes(item.s));
+                              const hm = getSlotHourMinute(item.s);
+                              const diff = Math.abs(postMinutes - (hm.hours * 60 + hm.minutes));
                               if (diff < minDiff) {
                                 minDiff = diff;
                                 nearestIdx = item.idx;
@@ -752,7 +769,12 @@ const SchedulingCalendar = () => {
                           });
 
                           return (
-                            <div key={j} className="flex flex-col gap-1">
+                            <div
+                              key={j}
+                              className="flex flex-col gap-1"
+                              onDragOver={(e) => e.preventDefault()}
+                              onDrop={(e) => handleDrop(e, date, currentSlotHM.hours, currentSlotHM.minutes)}
+                            >
                               <div className="text-[10px] font-bold text-slate-400 flex items-center justify-between px-0.5">
                                 <span className="flex items-center gap-1">
                                   <Clock className="w-2.5 h-2.5" /> {slot.time}
@@ -764,7 +786,9 @@ const SchedulingCalendar = () => {
                                 const platInfo = getPlatformInfo(post.platform);
                                 return (
                                   <div 
-                                    key={post.id} 
+                                    key={post.id}
+                                    draggable={post.status === 'scheduled'}
+                                    onDragStart={(e) => handleDragStart(e, post)}
                                     className={`w-full border rounded-xl p-2.5 transition-all shadow-2xs group relative bg-white ${
                                       post.status === 'published'
                                         ? 'border-emerald-200 bg-emerald-50/20'
@@ -858,10 +882,8 @@ const SchedulingCalendar = () => {
                               
                               {postsInSlot.length === 0 && (
                                 <div 
-                                  onClick={() => handleSlotClick(date, slot.hours)}
+                                  onClick={() => handleSlotClick(date, currentSlotHM.hours, currentSlotHM.minutes)}
                                   className="w-full h-11 border border-dashed border-slate-200/80 rounded-xl bg-slate-50/40 hover:bg-indigo-50/30 hover:border-indigo-300 transition-all cursor-pointer flex items-center justify-center gap-1 group text-slate-400 hover:text-indigo-600"
-                                  onDragOver={(e) => e.preventDefault()}
-                                  onDrop={(e) => handleDrop(e, date, slot.hours)}
                                 >
                                   <Plus className="w-3.5 h-3.5 opacity-60 group-hover:opacity-100 transition-opacity" />
                                   <span className="text-[10px] font-medium opacity-0 group-hover:opacity-100 transition-opacity">Schedule</span>
@@ -900,7 +922,13 @@ const SchedulingCalendar = () => {
                         onDrop={(e) => {
                           const dayIndex = date.getDay() === 0 ? 6 : date.getDay() - 1;
                           const availableSlot = userSettings.timeSlots.find(slot => slot.days[dayIndex]);
-                          handleDrop(e, date, availableSlot ? availableSlot.hours : 9);
+                          const m = String(availableSlot?.time || "").match(/(\d+):(\d+)\s*(AM|PM)?/i);
+                          let h = m ? parseInt(m[1], 10) : (availableSlot ? availableSlot.hours : 9);
+                          const mins = m ? parseInt(m[2], 10) : 0;
+                          const ampm = m?.[3]?.toUpperCase();
+                          if (ampm === "PM" && h < 12) h += 12;
+                          if (ampm === "AM" && h === 12) h = 0;
+                          handleDrop(e, date, h, mins);
                         }}
                       >
                         <div className="flex justify-between items-center mb-1">

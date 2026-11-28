@@ -508,6 +508,18 @@ export const updatePostSchedule = async (postId: string, scheduledDate: Date) =>
         status: 'scheduled',
         scheduledDate: Timestamp.fromDate(scheduledDate),
       });
+      if (!updatedPost) {
+        const snap = await getDoc(postRef);
+        if (snap.exists()) {
+          const data = snap.data();
+          updatedPost = {
+            id: snap.id,
+            ...data,
+            createdAt: data.createdAt?.toDate ? data.createdAt.toDate() : new Date(),
+            scheduledDate,
+          } as Post;
+        }
+      }
     } catch (err) {
       console.warn('Firestore updatePostSchedule error:', err);
     }
@@ -564,6 +576,19 @@ export const updatePostStatus = async (
         if (additionalFields.content !== undefined) updateData.content = additionalFields.content.slice(0, 5000);
       }
       await updateDoc(postRef, updateData);
+      if (!updatedPost) {
+        const snap = await getDoc(postRef);
+        if (snap.exists()) {
+          const data = snap.data();
+          updatedPost = {
+            id: snap.id,
+            ...data,
+            createdAt: data.createdAt?.toDate ? data.createdAt.toDate() : new Date(),
+            scheduledDate: data.scheduledDate?.toDate ? data.scheduledDate.toDate() : null,
+            publishedAt: data.publishedAt?.toDate ? data.publishedAt.toDate() : null,
+          } as Post;
+        }
+      }
     } catch (err) {
       console.warn('Firestore updatePostStatus error:', err);
     }
@@ -623,10 +648,18 @@ export const subscribeToPosts = (
   window.addEventListener('brandpilot_posts_updated', handleCustomEvent);
   window.addEventListener('storage', handleCustomEvent);
 
-  const user = auth.currentUser;
   let unsubscribeFirestore: (() => void) | null = null;
+  const unsubscribeAuth = auth.onAuthStateChanged((user) => {
+    if (unsubscribeFirestore) {
+      unsubscribeFirestore();
+      unsubscribeFirestore = null;
+    }
+    if (!user) {
+      firestorePosts = null;
+      emitCombined();
+      return;
+    }
 
-  if (user) {
     try {
       const q = query(
         collection(db, 'posts'),
@@ -652,11 +685,12 @@ export const subscribeToPosts = (
     } catch (err) {
       console.warn('Firestore onSnapshot error, using local listener:', err);
     }
-  }
+  });
 
   return () => {
     window.removeEventListener('brandpilot_posts_updated', handleCustomEvent);
     window.removeEventListener('storage', handleCustomEvent);
+    unsubscribeAuth();
     if (unsubscribeFirestore) {
       unsubscribeFirestore();
     }
@@ -688,10 +722,18 @@ export const subscribeToAllPosts = (callback: (posts: Post[]) => void) => {
   window.addEventListener('brandpilot_posts_updated', handleCustomEvent);
   window.addEventListener('storage', handleCustomEvent);
 
-  const user = auth.currentUser;
   let unsubscribeFirestore: (() => void) | null = null;
+  const unsubscribeAuth = auth.onAuthStateChanged((user) => {
+    if (unsubscribeFirestore) {
+      unsubscribeFirestore();
+      unsubscribeFirestore = null;
+    }
+    if (!user) {
+      firestorePosts = null;
+      emitCombined();
+      return;
+    }
 
-  if (user) {
     try {
       const q = query(
         collection(db, 'posts'),
@@ -717,11 +759,12 @@ export const subscribeToAllPosts = (callback: (posts: Post[]) => void) => {
     } catch (err) {
       console.warn('Firestore onSnapshot all posts error:', err);
     }
-  }
+  });
 
   return () => {
     window.removeEventListener('brandpilot_posts_updated', handleCustomEvent);
     window.removeEventListener('storage', handleCustomEvent);
+    unsubscribeAuth();
     if (unsubscribeFirestore) {
       unsubscribeFirestore();
     }
@@ -795,26 +838,39 @@ export const disconnectChannelInFirestore = async (
 export const subscribeToUserChannels = (
   callback: (channels: ConnectedChannelRecord[]) => void
 ): (() => void) => {
-  const user = auth.currentUser;
-  if (!user) return () => {};
-
-  const collectionPath = `users/${user.uid}/channels`;
-  return onSnapshot(
-    collection(db, 'users', user.uid, 'channels'),
-    (snapshot) => {
-      const items = snapshot.docs.map((d) => {
-        const data = d.data();
-        return {
-          ...data,
-          updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate() : new Date(),
-        } as ConnectedChannelRecord;
-      });
-      callback(items);
-    },
-    (error) => {
-      handleFirestoreError(error, OperationType.LIST, collectionPath);
+  let unsubscribeSnapshot: (() => void) | null = null;
+  const unsubscribeAuth = auth.onAuthStateChanged((user) => {
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+      unsubscribeSnapshot = null;
     }
-  );
+    if (!user) return;
+
+    const collectionPath = `users/${user.uid}/channels`;
+    unsubscribeSnapshot = onSnapshot(
+      collection(db, 'users', user.uid, 'channels'),
+      (snapshot) => {
+        const items = snapshot.docs.map((d) => {
+          const data = d.data();
+          return {
+            ...data,
+            updatedAt: data.updatedAt?.toDate ? data.updatedAt.toDate() : new Date(),
+          } as ConnectedChannelRecord;
+        });
+        callback(items);
+      },
+      (error) => {
+        handleFirestoreError(error, OperationType.LIST, collectionPath);
+      }
+    );
+  });
+
+  return () => {
+    unsubscribeAuth();
+    if (unsubscribeSnapshot) {
+      unsubscribeSnapshot();
+    }
+  };
 };
 
 // ==========================================
@@ -1134,7 +1190,8 @@ export const saveQueueSlots = async (slots: unknown[]) => {
 
 export const getNextAvailableSlot = async (): Promise<{ nextSlotTime: string; formatted: string }> => {
   try {
-    const res = await fetch('/api/publish/next-slot');
+    const offset = new Date().getTimezoneOffset();
+    const res = await fetch(`/api/publish/next-slot?offset=${encodeURIComponent(String(offset))}`);
     return await res.json();
   } catch {
     const fallback = new Date(Date.now() + 3600000);

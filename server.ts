@@ -656,7 +656,12 @@ async function startServer() {
   // Calculate next open collision-free queue slot
   app.get("/api/publish/next-slot", (req, res) => {
     try {
-      res.json(publishingEngine.getNextAvailableSlot());
+      const rawOffset = req.query.offset;
+      const tzOffsetMinutes =
+        rawOffset !== undefined && rawOffset !== "" && Number.isFinite(Number(rawOffset))
+          ? Number(rawOffset)
+          : undefined;
+      res.json(publishingEngine.getNextAvailableSlot(tzOffsetMinutes));
     } catch (error: unknown) {
       const err = error as Error;
       res.status(500).json({ success: false, error: err.message });

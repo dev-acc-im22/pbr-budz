@@ -29,6 +29,11 @@ const NewPostModal = ({ isOpen, onClose, initialDate, initialHour }: NewPostModa
 
   const { toast } = useToast();
 
+  const formatDateTimeLocal = (date: Date) => {
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  };
+
   useEffect(() => {
     if (isOpen) {
       const list = getConnectedProfiles();
@@ -41,12 +46,12 @@ const NewPostModal = ({ isOpen, onClose, initialDate, initialHour }: NewPostModa
         if (typeof initialHour === 'number') {
           d.setHours(initialHour, 0, 0, 0);
         }
-        setScheduledDateTime(d.toISOString().slice(0, 16));
+        setScheduledDateTime(formatDateTimeLocal(d));
       } else {
         const d = new Date();
         d.setDate(d.getDate() + 1);
         d.setHours(8, 15, 0, 0);
-        setScheduledDateTime(d.toISOString().slice(0, 16));
+        setScheduledDateTime(formatDateTimeLocal(d));
       }
     }
   }, [isOpen, initialDate, initialHour]);
@@ -99,7 +104,13 @@ const NewPostModal = ({ isOpen, onClose, initialDate, initialHour }: NewPostModa
 
     setIsSaving(true);
     try {
-      const scheduledDateObj = isScheduled && scheduledDateTime ? new Date(scheduledDateTime) : null;
+      const parsedDate = isScheduled && scheduledDateTime ? new Date(scheduledDateTime) : null;
+      if (isScheduled && (!parsedDate || Number.isNaN(parsedDate.getTime()))) {
+        toast({ title: "Invalid Date", description: "Please choose a valid schedule date and time.", variant: "destructive" });
+        setIsSaving(false);
+        return;
+      }
+      const scheduledDateObj = parsedDate;
       const status = scheduledDateObj ? 'scheduled' : 'draft';
 
       await savePost({

@@ -95,27 +95,41 @@ export const GuidedScheduleModal: React.FC<GuidedScheduleModalProps> = ({
     if (!isOpen) return;
     const unsubChannels = subscribeToConnectedChannels(setChannels);
     const unsubPosts = subscribeToAllPosts(setAvailablePosts);
-    if (initialPlatform) {
-      setSelectedPlatformId(initialPlatform);
-    }
-    if (initialStep) {
-      setCurrentStep(initialStep);
-    }
+
+    setSelectedPlatformId(initialPlatform || "linkedin");
+    setCurrentStep(initialStep || 1);
+    setSelectedPeakSlotIndex(0);
+    setSelectedPostId(null);
+
     if (initialContent) {
       setPostContent(initialContent);
       setPostSourceTab("new");
+    } else {
+      setPostContent("");
+      setPostSourceTab("existing");
     }
-    if (initialTitle) {
-      setPostTitle(initialTitle);
-    }
+    setPostTitle(initialTitle || "");
+
     if (initialDate) {
-      setSelectedDate(new Date(initialDate));
-      setCalendarViewDate(new Date(initialDate));
+      const d = new Date(initialDate);
+      setSelectedDate(d);
+      setCalendarViewDate(d);
+    } else {
+      const d = new Date();
+      d.setDate(d.getDate() + 1);
+      d.setHours(8, 15, 0, 0);
+      setSelectedDate(d);
+      setCalendarViewDate(new Date());
     }
+
     if (initialTime) {
       setIsCustomTime(true);
       setCustomTimeValue(initialTime);
+    } else {
+      setIsCustomTime(false);
+      setCustomTimeValue("08:15");
     }
+
     return () => {
       unsubChannels();
       unsubPosts();
@@ -144,7 +158,8 @@ export const GuidedScheduleModal: React.FC<GuidedScheduleModalProps> = ({
   // Filter posts available to schedule
   const displayedDrafts = availablePosts.filter((p) => {
     if (filterDraftsByPlatform) {
-      return p.platform === selectedPlatformId;
+      const normalizedPostPlatform = (p.platform as string) === "twitter" ? "x" : p.platform;
+      return normalizedPostPlatform === selectedPlatformId;
     }
     return true;
   });
@@ -238,10 +253,12 @@ export const GuidedScheduleModal: React.FC<GuidedScheduleModalProps> = ({
       // Calculate final date and time
       const finalDate = new Date(selectedDate);
       if (isCustomTime) {
-        const [hoursStr, minsStr] = customTimeValue.split(":");
-        finalDate.setHours(parseInt(hoursStr, 10), parseInt(minsStr, 10), 0, 0);
+        const [hoursStr, minsStr] = (customTimeValue || "08:15").split(":");
+        const parsedH = Number.isFinite(parseInt(hoursStr, 10)) ? parseInt(hoursStr, 10) : 8;
+        const parsedM = Number.isFinite(parseInt(minsStr, 10)) ? parseInt(minsStr, 10) : 15;
+        finalDate.setHours(parsedH, parsedM, 0, 0);
       } else {
-        const slot = currentChannel.peakSlots[selectedPeakSlotIndex] || {
+        const slot = currentChannel.peakSlots[selectedPeakSlotIndex] || currentChannel.peakSlots[0] || {
           hours: 9,
           minutes: 0,
         };
@@ -402,7 +419,10 @@ export const GuidedScheduleModal: React.FC<GuidedScheduleModalProps> = ({
                   return (
                     <div
                       key={channel.id}
-                      onClick={() => setSelectedPlatformId(channel.id)}
+                      onClick={() => {
+                        setSelectedPlatformId(channel.id);
+                        setSelectedPeakSlotIndex(0);
+                      }}
                       className={`p-4 rounded-2xl border-2 cursor-pointer transition-all flex flex-col justify-between gap-3 text-left relative group ${
                         isSelected
                           ? "border-[#0a66c2] bg-[#0a66c2]/5 shadow-sm"
@@ -934,7 +954,7 @@ export const GuidedScheduleModal: React.FC<GuidedScheduleModalProps> = ({
                     Scheduled for: {formatSelectedDate(selectedDate)} at{" "}
                     {isCustomTime
                       ? customTimeValue
-                      : currentChannel.peakSlots[selectedPeakSlotIndex]?.time || "08:15 AM"}
+                      : currentChannel.peakSlots[selectedPeakSlotIndex]?.time || currentChannel.peakSlots[0]?.time || "08:15 AM"}
                   </span>
                 </div>
 

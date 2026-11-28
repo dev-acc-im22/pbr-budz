@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import {
   Calendar,
   Clock,
@@ -307,6 +307,7 @@ const VALID_PLATFORMS: SocialPlatformId[] = [
 ];
 
 const normalizePlatformId = (val?: string): SocialPlatformId => {
+  if (val === "twitter") return "x";
   if (val && VALID_PLATFORMS.includes(val as SocialPlatformId)) {
     return val as SocialPlatformId;
   }
@@ -314,6 +315,7 @@ const normalizePlatformId = (val?: string): SocialPlatformId => {
 };
 
 export const SchedulePage: React.FC = () => {
+  const [searchParams] = useSearchParams();
   // Wizard Step: 1 = Content, 2 = Platforms & Repurpose, 3 = Timing, 4 = Review, 5 = Success
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4 | 5>(1);
 
@@ -355,7 +357,8 @@ export const SchedulePage: React.FC = () => {
   const [customDate, setCustomDate] = useState<string>(() => {
     const tomorrow = new Date();
     tomorrow.setDate(tomorrow.getDate() + 1);
-    return tomorrow.toISOString().split("T")[0];
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
   });
   const [customTime, setCustomTime] = useState<string>("08:15");
 
@@ -377,6 +380,37 @@ export const SchedulePage: React.FC = () => {
   const [dynamicSlots, setDynamicSlots] = useState<RecommendedSlot[]>([]);
   const [heatmapTotalSignals, setHeatmapTotalSignals] = useState<number>(0);
   const [isSendingForApproval, setIsSendingForApproval] = useState(false);
+
+  // Sync deep-link query params (?platform=..., ?postId=..., ?content=..., ?title=..., ?mode=custom)
+  const appliedPostIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    const paramPlatform = searchParams.get("platform");
+    const paramContent = searchParams.get("content");
+    const paramTitle = searchParams.get("title");
+    const paramMode = searchParams.get("mode");
+    const paramPostId = searchParams.get("postId");
+
+    if (paramPlatform) {
+      const normalized = normalizePlatformId(paramPlatform);
+      setCustomPlatform(normalized);
+      if (!paramContent && !paramPostId) {
+        setPlatformFilter(normalized);
+      }
+    }
+    if (paramContent || paramMode === "custom") {
+      setIsCustomMode(true);
+      if (paramTitle) setCustomTitle(paramTitle);
+      if (paramContent) setCustomContent(paramContent);
+      if (paramContent) setCurrentStep(2);
+    }
+    if (paramPostId && appliedPostIdRef.current !== paramPostId && allPosts.length > 0) {
+      const matched = allPosts.find((p) => p.id === paramPostId);
+      if (matched) {
+        appliedPostIdRef.current = paramPostId;
+        setSelectedPost(matched);
+      }
+    }
+  }, [searchParams, allPosts]);
 
   // Subscribe to all posts and live connected social channels
   useEffect(() => {
@@ -553,16 +587,30 @@ export const SchedulePage: React.FC = () => {
   // Helper to get active scheduled Date object
   const getCalculatedScheduledDate = (): Date => {
     if (timingType === "preset") {
-      const preset = peakTimingPresets[selectedPresetIndex];
+      const preset = peakTimingPresets[selectedPresetIndex] || peakTimingPresets[0];
       const d = new Date();
-      d.setDate(d.getDate() + preset.dateOffset);
-      const [h, m] = preset.time.split(":").map(Number);
-      d.setHours(h, m, 0, 0);
+      d.setDate(d.getDate() + (preset?.dateOffset ?? 1));
+      const [h, m] = (preset?.time || "08:00").split(":").map(Number);
+      d.setHours(Number.isFinite(h) ? h : 8, Number.isFinite(m) ? m : 0, 0, 0);
       return d;
     } else {
-      const [year, month, day] = customDate.split("-").map(Number);
-      const [hours, minutes] = customTime.split(":").map(Number);
-      return new Date(year, month - 1, day, hours, minutes, 0, 0);
+      const [year, month, day] = (customDate || "").split("-").map(Number);
+      const [hours, minutes] = (customTime || "08:15").split(":").map(Number);
+      if (Number.isFinite(year) && Number.isFinite(month) && Number.isFinite(day)) {
+        return new Date(
+          year,
+          month - 1,
+          day,
+          Number.isFinite(hours) ? hours : 8,
+          Number.isFinite(minutes) ? minutes : 15,
+          0,
+          0
+        );
+      }
+      const fallback = new Date();
+      fallback.setDate(fallback.getDate() + 1);
+      fallback.setHours(8, 15, 0, 0);
+      return fallback;
     }
   };
 
@@ -908,6 +956,9 @@ export const SchedulePage: React.FC = () => {
           scheduledDate: publishImmediately ? null : targetScheduledDate,
           publishedAt: null,
           tweets: item.tweets,
+          firstComment: item.isNative && !isCustomMode ? selectedPost?.firstComment : undefined,
+          autoFirstComment: item.isNative && !isCustomMode ? selectedPost?.autoFirstComment : undefined,
+          firstCommentDelay: item.isNative && !isCustomMode ? selectedPost?.firstCommentDelay : undefined,
           tags: [
             ...(selectedPost?.tags || ["BrandPilot", "Scheduled"]),
             item.formatLabel,
