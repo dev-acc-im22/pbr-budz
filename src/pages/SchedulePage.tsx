@@ -1034,63 +1034,65 @@ export const SchedulePage: React.FC = () => {
       <Navbar />
 
       <main className="flex-1 pt-24 pb-16 px-4 sm:px-6 lg:px-8 max-w-4xl mx-auto w-full flex flex-col">
-        {/* Top Header Boxed Strip */}
-        <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-card border border-border/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-tr from-indigo-500/20 via-purple-500/20 to-indigo-500/10 border border-indigo-500/30 flex items-center justify-center text-indigo-500 shadow-2xs shrink-0">
-              <Calendar className="w-5 h-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground font-heading">
+        {/* Top Gradient Header Banner */}
+        <header className="mb-6 overflow-hidden rounded-2xl sm:rounded-3xl bg-gradient-to-r from-[#3730A3] via-[#5A54F9] to-[#7C3AED] dark:from-[#312E81] dark:via-[#4F46E5] dark:to-[#6D28D9] text-white p-5 sm:p-6 shadow-sm">
+          <div className="flex flex-col md:flex-row md:items-start justify-between gap-4">
+            <div className="flex items-start gap-3.5 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-white/15 border border-white/25 flex items-center justify-center text-white shrink-0 mt-0.5">
+                <Calendar className="w-5 h-5" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-white font-heading leading-tight">
                   Schedule Content
                 </h1>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border border-indigo-500/20 whitespace-nowrap">
-                  Multi-Channel
+                <p className="text-xs sm:text-sm text-indigo-100/90 mt-1 leading-relaxed">
+                  Queue drafts natively or repurpose across your connected channels.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs text-indigo-100/90 md:pt-1 shrink-0">
+              <Link
+                to="/tools/brand-voice"
+                className="inline-flex items-center gap-1.5 hover:text-white transition-colors whitespace-nowrap"
+              >
+                <Fingerprint className="w-3.5 h-3.5 text-indigo-200 shrink-0" />
+                <span>
+                  Voice DNA:{" "}
+                  <span className="font-semibold text-white">
+                    {activeVoice ? activeVoice.name : "Default"}
+                  </span>
                 </span>
-              </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Pick created content, queue its native platform or repurpose cleanly for other channels.
-              </p>
-              <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[11px] text-muted-foreground">
-                <Link
-                  to="/tools/brand-voice"
-                  className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
-                >
-                  <Fingerprint className="w-3 h-3 text-[#5A54F9]" />
-                  <span>
-                    Voice DNA:{" "}
-                    <span className="font-medium text-foreground">
-                      {activeVoice ? activeVoice.name : "Default"}
-                    </span>
+              </Link>
+              <span aria-hidden="true" className="text-white/35">
+                |
+              </span>
+              <Link
+                to="/tools/team-approvals"
+                className="inline-flex items-center gap-1.5 hover:text-white transition-colors whitespace-nowrap"
+              >
+                <UserCheck className="w-3.5 h-3.5 text-emerald-300 shrink-0" />
+                <span>
+                  Role:{" "}
+                  <span className="font-semibold text-white capitalize">
+                    {rolePermissions?.label || activeRole}
                   </span>
-                </Link>
-                <span aria-hidden="true">·</span>
-                <Link
-                  to="/tools/team-approvals"
-                  className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
-                >
-                  <UserCheck className="w-3 h-3 text-emerald-500" />
-                  <span>
-                    Role:{" "}
-                    <span className="font-medium text-foreground capitalize">
-                      {rolePermissions?.label || activeRole}
-                    </span>
-                  </span>
-                </Link>
-              </div>
+                </span>
+              </Link>
             </div>
           </div>
 
-          {/* Stepper inside the strip */}
           {currentStep !== 5 && (
-            <div className="flex items-center gap-1 sm:gap-2 bg-muted/40 p-1.5 rounded-xl border border-border/60 text-xs shrink-0 self-start md:self-auto overflow-x-auto max-w-full">
+            <nav
+              aria-label="Scheduling steps"
+              className="mt-5 pt-4 border-t border-white/15 grid grid-cols-2 sm:grid-cols-4 gap-2"
+            >
               {[
                 { num: 1, label: "Content" },
                 { num: 2, label: "Platforms" },
                 { num: 3, label: "Timing" },
                 { num: 4, label: "Confirm" },
-              ].map((step, idx) => {
+              ].map((step) => {
                 const isActive = currentStep === step.num;
                 const isDone = currentStep > step.num;
 
@@ -1102,33 +1104,32 @@ export const SchedulePage: React.FC = () => {
                       if (isDone || isActive) setCurrentStep(step.num as 1 | 2 | 3 | 4);
                     }}
                     disabled={!isDone && !isActive}
-                    className={`flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg font-medium transition-all whitespace-nowrap shrink-0 ${
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs transition-all whitespace-nowrap ${
                       isActive
-                        ? "bg-background text-foreground shadow-xs font-bold ring-1 ring-border/50"
+                        ? "bg-white text-[#3730A3] font-bold shadow-xs"
                         : isDone
-                        ? "text-foreground hover:bg-background/50 cursor-pointer"
-                        : "text-muted-foreground/50 cursor-not-allowed"
+                        ? "bg-white/15 hover:bg-white/25 text-white font-semibold border border-white/20 cursor-pointer"
+                        : "bg-white/5 text-white/60 font-medium border border-white/10 cursor-not-allowed"
                     }`}
                   >
                     <span
-                      className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-bold ${
+                      className={`w-5 h-5 rounded-full flex items-center justify-center text-[11px] font-bold tabular-nums shrink-0 ${
                         isActive
-                          ? "bg-indigo-600 text-white"
+                          ? "bg-[#4F46E5] text-white"
                           : isDone
-                          ? "bg-emerald-500 text-white"
-                          : "bg-muted text-muted-foreground"
+                          ? "bg-emerald-400 text-slate-950"
+                          : "bg-white/15 text-white/75"
                       }`}
                     >
-                      {isDone ? <Check className="w-2.5 h-2.5" /> : step.num}
+                      {isDone ? <Check className="w-3 h-3 stroke-[2.5]" /> : step.num}
                     </span>
-                    <span className="text-xs">{step.label}</span>
-                    {idx < 3 && <span className="text-muted-foreground/30 ml-0.5">/</span>}
+                    <span className="truncate">{step.label}</span>
                   </button>
                 );
               })}
-            </div>
+            </nav>
           )}
-        </div>
+        </header>
 
         {/* STEP 1: Select Content */}
         {currentStep === 1 && (
