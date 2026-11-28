@@ -28,6 +28,9 @@ import {
   Lock,
   ShieldCheck,
   AlertTriangle,
+  Link2,
+  UserCheck,
+  Fingerprint,
 } from "lucide-react";
 import {
   Post,
@@ -46,6 +49,22 @@ import {
   RepurposeTargetRequest,
   RepurposedPlatformDraft,
 } from "@/services/geminiService";
+import {
+  BrandVoiceProfile,
+  RecommendedSlot,
+  RolePermissionSpec,
+  SocialPlatform,
+  TrackedLink,
+  WorkspaceRole,
+  createApprovalPortal,
+  fetchBestTimes,
+  fetchTeamState,
+  fetchTrackedLinks,
+  fetchVoiceProfiles,
+  getApprovalPortalUrl,
+  getShortLinkUrl,
+  subscribeToGrowthEvents,
+} from "@/services/growthService";
 import {
   LinkedInIcon,
   XIcon,
@@ -349,6 +368,16 @@ export const SchedulePage: React.FC = () => {
     Array<{ platform: SocialPlatformId; label: string }>
   >([]);
 
+  // Growth Engine State (Brand Voice, Role Permissions, Tracked Links, Dynamic Best Times)
+  const [activeVoice, setActiveVoice] = useState<BrandVoiceProfile | null>(null);
+  const [activeRole, setActiveRole] = useState<WorkspaceRole>("admin");
+  const [rolePermissions, setRolePermissions] = useState<RolePermissionSpec | null>(null);
+  const [trackedLinks, setTrackedLinks] = useState<TrackedLink[]>([]);
+  const [selectedUtmCode, setSelectedUtmCode] = useState<string>("");
+  const [dynamicSlots, setDynamicSlots] = useState<RecommendedSlot[]>([]);
+  const [heatmapTotalSignals, setHeatmapTotalSignals] = useState<number>(0);
+  const [isSendingForApproval, setIsSendingForApproval] = useState(false);
+
   // Subscribe to all posts and live connected social channels
   useEffect(() => {
     const unsubPosts = subscribeToAllPosts((posts) => {
@@ -358,9 +387,42 @@ export const SchedulePage: React.FC = () => {
     const unsubChannels = subscribeToConnectedChannels((list) => {
       setChannels(list);
     });
+
+    const loadGrowthContext = async () => {
+      try {
+        const [voiceRes, teamRes, linksRes] = await Promise.all([
+          fetchVoiceProfiles(),
+          fetchTeamState(),
+          fetchTrackedLinks(),
+        ]);
+        setActiveVoice(voiceRes.activeProfile);
+        setActiveRole(teamRes.activeRole);
+        setRolePermissions(teamRes.permissions);
+        setTrackedLinks(linksRes.links);
+        if (linksRes.links[0]?.code) {
+          setSelectedUtmCode((prev) => prev || linksRes.links[0].code);
+        }
+      } catch {
+        // Graceful offline fallback
+      }
+    };
+    loadGrowthContext();
+
+    const unsubGrowth = subscribeToGrowthEvents((evt) => {
+      if (
+        evt.type === "voice_updated" ||
+        evt.type === "team_updated" ||
+        evt.type === "analytics_updated" ||
+        evt.type === "link_clicked"
+      ) {
+        loadGrowthContext();
+      }
+    });
+
     return () => {
       unsubPosts();
       unsubChannels();
+      unsubGrowth();
     };
   }, []);
 
@@ -400,45 +462,93 @@ export const SchedulePage: React.FC = () => {
     }
   };
 
-  // AI-recommended peak timing presets
-  const peakTimingPresets = [
-    {
-      title: "Morning Commute",
-      timeLabel: "Tomorrow · 8:15 AM",
-      icon: Sun,
-      color: "text-amber-500 bg-amber-500/10",
-      targetNote: "Peak executive reading window",
-      dateOffset: 1,
-      time: "08:15",
-    },
-    {
-      title: "Midday Surge",
-      timeLabel: "Tomorrow · 12:30 PM",
-      icon: Sun,
-      color: "text-emerald-500 bg-emerald-500/10",
-      targetNote: "High mobile scroll & thread engagement",
-      dateOffset: 1,
-      time: "12:30",
-    },
-    {
-      title: "Evening Prime",
-      timeLabel: "Tomorrow · 6:45 PM",
-      icon: Sunset,
-      color: "text-indigo-500 bg-indigo-500/10",
-      targetNote: "Deep reading & bookmarking window",
-      dateOffset: 1,
-      time: "18:45",
-    },
-    {
-      title: "Night Owl Recap",
-      timeLabel: "Tomorrow · 9:15 PM",
-      icon: Moon,
-      color: "text-purple-500 bg-purple-500/10",
-      targetNote: "Global tech & creator communities",
-      dateOffset: 1,
-      time: "21:15",
-    },
-  ];
+  // Dynamic Personalized Peak Timing Presets from Audience Click Heatmap
+  const fallbackPresets = useMemo(
+    () => [
+      {
+        title: "Morning Commute",
+        timeLabel: "Tomorrow · 8:00 AM",
+        icon: Sun,
+        color: "text-amber-500 bg-amber-500/10",
+        targetNote: "Historical executive reading window",
+        dateOffset: 1,
+        time: "08:00",
+        score: 78,
+      },
+      {
+        title: "Midday Surge",
+        timeLabel: "Tomorrow · 12:30 PM",
+        icon: Sun,
+        color: "text-emerald-500 bg-emerald-500/10",
+        targetNote: "High mobile scroll & thread engagement",
+        dateOffset: 1,
+        time: "12:30",
+        score: 84,
+      },
+      {
+        title: "Evening Prime",
+        timeLabel: "Tomorrow · 6:30 PM",
+        icon: Sunset,
+        color: "text-indigo-500 bg-indigo-500/10",
+        targetNote: "Deep reading & bookmarking window",
+        dateOffset: 1,
+        time: "18:30",
+        score: 81,
+      },
+      {
+        title: "Night Owl Recap",
+        timeLabel: "Tomorrow · 9:00 PM",
+        icon: Moon,
+        color: "text-purple-500 bg-purple-500/10",
+        targetNote: "Global tech & creator communities",
+        dateOffset: 1,
+        time: "21:00",
+        score: 72,
+      },
+    ],
+    []
+  );
+
+  const peakTimingPresets = useMemo(() => {
+    if (dynamicSlots.length === 0) return fallbackPresets;
+    const iconPalette = [
+      { icon: Sun, color: "text-amber-500 bg-amber-500/10" },
+      { icon: Sun, color: "text-emerald-500 bg-emerald-500/10" },
+      { icon: Sunset, color: "text-indigo-500 bg-indigo-500/10" },
+      { icon: Moon, color: "text-purple-500 bg-purple-500/10" },
+    ];
+    return dynamicSlots.map((slot, idx) => ({
+      title: slot.title,
+      timeLabel: slot.timeLabel,
+      icon: iconPalette[idx % iconPalette.length].icon,
+      color: iconPalette[idx % iconPalette.length].color,
+      targetNote: slot.targetNote,
+      dateOffset: slot.dateOffset,
+      time: slot.time,
+      score: slot.score,
+    }));
+  }, [dynamicSlots, fallbackPresets]);
+
+  // Refresh dynamic best times whenever queued platforms change
+  useEffect(() => {
+    const activePlatforms = Array.from(
+      new Set(
+        [
+          includeSourcePlatform ? sourcePlatform : null,
+          ...repurposedDrafts.filter((d) => d.included).map((d) => d.platform),
+        ].filter((p): p is SocialPlatformId => Boolean(p))
+      )
+    ) as SocialPlatform[];
+
+    fetchBestTimes(activePlatforms)
+      .then((res) => {
+        setDynamicSlots(res.recommendedSlots);
+        setHeatmapTotalSignals(res.totalSignals);
+      })
+      .catch(() => {
+        // Keep fallbackPresets cleanly
+      });
+  }, [includeSourcePlatform, sourcePlatform, repurposedDrafts]);
 
   // Helper to get active scheduled Date object
   const getCalculatedScheduledDate = (): Date => {
@@ -889,6 +999,33 @@ export const SchedulePage: React.FC = () => {
               <p className="text-xs text-muted-foreground mt-0.5">
                 Pick created content, queue its native platform or repurpose cleanly for other channels.
               </p>
+              <div className="flex flex-wrap items-center gap-2 mt-1.5 text-[11px] text-muted-foreground">
+                <Link
+                  to="/tools/brand-voice"
+                  className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
+                >
+                  <Fingerprint className="w-3 h-3 text-[#5A54F9]" />
+                  <span>
+                    Voice DNA:{" "}
+                    <span className="font-medium text-foreground">
+                      {activeVoice ? activeVoice.name : "Default"}
+                    </span>
+                  </span>
+                </Link>
+                <span aria-hidden="true">·</span>
+                <Link
+                  to="/tools/team-approvals"
+                  className="inline-flex items-center gap-1 hover:text-foreground transition-colors"
+                >
+                  <UserCheck className="w-3 h-3 text-emerald-500" />
+                  <span>
+                    Role:{" "}
+                    <span className="font-medium text-foreground capitalize">
+                      {rolePermissions?.label || activeRole}
+                    </span>
+                  </span>
+                </Link>
+              </div>
             </div>
           </div>
 
@@ -1168,6 +1305,39 @@ export const SchedulePage: React.FC = () => {
                     placeholder="Write your high-impact post here with line breaks and clear takeaways..."
                     className="w-full p-3.5 bg-background border border-border/70 rounded-lg text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-indigo-500/50"
                   />
+                  {trackedLinks.length > 0 && (
+                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40">
+                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                        <Link2 className="w-3.5 h-3.5 text-[#5A54F9]" />
+                        <span>Attach tracked UTM short link:</span>
+                        <select
+                          value={selectedUtmCode}
+                          onChange={(e) => setSelectedUtmCode(e.target.value)}
+                          className="px-2 py-1 rounded-lg bg-background border border-border text-[11px] font-medium text-foreground"
+                        >
+                          {trackedLinks.map((lnk) => (
+                            <option key={lnk.id} value={lnk.code}>
+                              /r/{lnk.code} ({lnk.title})
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!selectedUtmCode) return;
+                          const shortUrl = getShortLinkUrl(selectedUtmCode);
+                          setCustomContent((prev) =>
+                            prev.trim() ? `${prev.trim()}\n\n${shortUrl}` : shortUrl
+                          );
+                          toast.success(`Inserted tracked link /r/${selectedUtmCode}`);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-secondary hover:bg-muted text-[11px] font-semibold text-foreground cursor-pointer"
+                      >
+                        Insert Link
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             )}
@@ -1917,7 +2087,9 @@ export const SchedulePage: React.FC = () => {
                   Publishing Time & Strategy
                 </h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Choose an AI peak engagement slot or specify an exact custom schedule.
+                  {heatmapTotalSignals > 0
+                    ? `Dynamically ranked from ${heatmapTotalSignals} tracked audience click signals across your selected channels.`
+                    : "Choose an audience engagement window or specify an exact custom schedule."}
                 </p>
               </div>
 
@@ -1931,7 +2103,7 @@ export const SchedulePage: React.FC = () => {
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  AI Recommended
+                  Dynamic Best Times
                 </button>
                 <button
                   type="button"
@@ -1970,8 +2142,13 @@ export const SchedulePage: React.FC = () => {
                           <IconComp className="w-4 h-4" />
                         </div>
                         <div>
-                          <div className="font-bold text-xs text-foreground">
-                            {preset.title}
+                          <div className="flex items-center gap-2">
+                            <span className="font-bold text-xs text-foreground">
+                              {preset.title}
+                            </span>
+                            <span className="text-[10px] font-mono font-semibold text-emerald-600 dark:text-emerald-400 tabular-nums">
+                              {preset.score}% fit
+                            </span>
                           </div>
                           <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 mt-0.5">
                             {preset.timeLabel}
@@ -2235,6 +2412,17 @@ export const SchedulePage: React.FC = () => {
                 </div>
               )}
 
+              {rolePermissions && !rolePermissions.canPublishNow && (
+                <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/[0.06] px-3.5 py-2.5 text-xs flex items-center justify-between gap-3">
+                  <span className="text-foreground/90">
+                    Active role (<strong className="capitalize">{rolePermissions.label}</strong>) cannot publish live directly — schedule for review or send a Client Approval Link.
+                  </span>
+                  <Link to="/tools/team-approvals" className="text-xs font-semibold text-[#5A54F9] whitespace-nowrap shrink-0 hover:underline">
+                    Switch Role
+                  </Link>
+                </div>
+              )}
+
               <div className="pt-3 border-t border-border/30 space-y-2">
                 <button
                   type="button"
@@ -2247,18 +2435,63 @@ export const SchedulePage: React.FC = () => {
                   ) : (
                     <CalendarCheck className="w-4 h-4" />
                   )}
-                  <span>Confirm & Schedule Post</span>
+                  <span>Confirm &amp; Schedule Post</span>
                 </button>
 
                 <button
                   type="button"
-                  disabled={isSubmitting || unauthenticatedQueuedChannels.length > 0}
+                  disabled={isSendingForApproval || queuedPayloads.length === 0}
+                  onClick={async () => {
+                    setIsSendingForApproval(true);
+                    try {
+                      const targetDate = getCalculatedScheduledDate().toISOString();
+                      const res = await createApprovalPortal({
+                        title: effectiveTitle,
+                        clientName: "External Reviewer",
+                        allowComments: true,
+                        allowApprove: true,
+                        posts: queuedPayloads.map((q) => ({
+                          id: q.key,
+                          title: q.title,
+                          content: q.content,
+                          platform: q.platform as SocialPlatform,
+                          scheduledDate: targetDate,
+                        })),
+                      });
+                      const portalUrl = getApprovalPortalUrl(res.portal.token);
+                      await navigator.clipboard.writeText(portalUrl);
+                      toast.success("1-click Client Approval Link created & copied!");
+                    } catch {
+                      toast.error("Could not generate approval link.");
+                    } finally {
+                      setIsSendingForApproval(false);
+                    }
+                  }}
+                  className="w-full py-2 px-3 rounded-xl border border-border hover:bg-muted text-xs text-foreground font-semibold transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                >
+                  {isSendingForApproval ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : (
+                    <Link2 className="w-3.5 h-3.5 text-[#5A54F9]" />
+                  )}
+                  <span>Generate &amp; Copy Client Approval Link</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={
+                    isSubmitting ||
+                    unauthenticatedQueuedChannels.length > 0 ||
+                    Boolean(rolePermissions && !rolePermissions.canPublishNow)
+                  }
                   onClick={() => handleConfirmSchedule(true)}
                   className="w-full py-2 px-3 rounded-xl border border-border hover:bg-muted text-xs text-foreground transition-colors flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Zap className="w-3.5 h-3.5 text-amber-500" />
                   <span>
-                    {unauthenticatedQueuedChannels.length > 0
+                    {rolePermissions && !rolePermissions.canPublishNow
+                      ? `Live Publish Locked for ${rolePermissions.label} Role`
+                      : unauthenticatedQueuedChannels.length > 0
                       ? "Authenticate Accounts Above to Publish Live"
                       : "Publish Immediately Now"}
                   </span>

@@ -1,0 +1,1568 @@
+{
+  "voiceProfiles": [
+    {
+      "id": "voice_founder_tactical",
+      "name": "Founder Direct · Tactical B2B",
+      "sourceType": "posts",
+      "sourceLabel": "Imported from top 15 high-performing LinkedIn & X posts",
+      "summary": "Crisp, punchy, anti-fluff operator voice combining concrete metrics, short single-sentence hooks, and practical numbered takeaways.",
+      "toneTraits": [
+        "Direct & Practical",
+        "Data-Backed",
+        "Conversational Authority"
+      ],
+      "cadencePattern": "1-line contrarian hook → 3–4 short scannable takeaways → binary closing question",
+      "vocabularyCues": [
+        "pipeline",
+        "workflow",
+        "operating system",
+        "playbook",
+        "no fluff"
+      ],
+      "avoidList": [
+        "delve",
+        "synergy",
+        "game-changer",
+        "in today's fast-paced world"
+      ],
+      "sampleHook": "Most teams spend 10 hours writing content nobody reads. Here is the 3-step distribution system we run in 45 minutes:",
+      "directivePrompt": "Write in a sharp, practical founder voice. Open with a concrete 1-line hook, keep paragraphs 1-2 sentences max, prefer real operational specifics over hype, avoid corporate buzzwords like 'synergy' or 'delve', and close with a focused question.",
+      "isActive": true,
+      "createdAt": "2026-11-25T08:05:00.656Z"
+    },
+    {
+      "id": "voice_storyteller",
+      "name": "Creator Storyteller · Behind-the-Scenes",
+      "sourceType": "docs",
+      "sourceLabel": "Brand Messaging & Story Guide",
+      "summary": "Warm narrative cadence centered on founder lessons, candid mistakes, and clear turning points.",
+      "toneTraits": [
+        "Candid",
+        "Story-Driven",
+        "Relatable"
+      ],
+      "cadencePattern": "Personal moment → tension/mistake → concrete lesson → open takeaway",
+      "vocabularyCues": [
+        "honestly",
+        "learned the hard way",
+        "turning point",
+        "behind the scenes"
+      ],
+      "avoidList": [
+        "revolutionary",
+        "disruptive",
+        "unleash"
+      ],
+      "sampleHook": "Six months ago we nearly scrapped our entire publishing schedule. Here is what changed:",
+      "directivePrompt": "Write in a candid, story-led creator voice. Lead with a specific scene or lesson learned, keep language natural and human, and avoid salesy jargon.",
+      "isActive": false,
+      "createdAt": "2026-11-26T08:05:00.656Z"
+    }
+  ],
+  "vaultItems": [
+    {
+      "id": "vault_cta_1",
+      "type": "snippet",
+      "title": "Newsletter Lead-Magnet CTA",
+      "content": "Want the full Notion template + prompts? Drop 'GUIDE' in the comments and I will DM you the link directly.",
+      "platformTag": "linkedin",
+      "tags": [
+        "CTA",
+        "LeadMagnet",
+        "AutoDM"
+      ],
+      "usageCount": 14,
+      "createdAt": "2026-11-26T06:05:00.656Z"
+    },
+    {
+      "id": "vault_cta_2",
+      "type": "snippet",
+      "title": "First-Comment Resource Plug",
+      "content": "Read the full step-by-step teardown and grab our checklist without leaving your feed: https://brandpilot.ai/r/bp_guide",
+      "platformTag": "all",
+      "tags": [
+        "FirstComment",
+        "Attribution"
+      ],
+      "usageCount": 9,
+      "createdAt": "2026-11-26T20:05:00.656Z"
+    },
+    {
+      "id": "vault_swipe_1",
+      "type": "swipe",
+      "title": "Viral Hook Formula: Pain vs Benchmark",
+      "content": "We audited [Number] [Target Role] workflows last quarter. [X]% were losing [Time/Money] on [Manual Step]. Here is the exact fix:",
+      "sourceUrl": "https://www.linkedin.com",
+      "platformTag": "linkedin",
+      "tags": [
+        "HookFormula",
+        "SwipeFile"
+      ],
+      "usageCount": 6,
+      "createdAt": "2026-11-27T08:05:00.656Z"
+    },
+    {
+      "id": "vault_kit_1",
+      "type": "brand_kit",
+      "title": "BrandPilot Primary Visual Guidelines",
+      "content": "Primary Accent: #5A54F9 (Indigo) · Secondary: #10B981 (Emerald) · Display Font: Plus Jakarta Sans · Slide rule: Max 8 words per headline, high contrast background.",
+      "platformTag": "instagram",
+      "tags": [
+        "BrandKit",
+        "Carousels"
+      ],
+      "usageCount": 11,
+      "createdAt": "2026-11-25T20:05:00.656Z"
+    }
+  ],
+  "teamMembers": [
+    {
+      "id": "member_owner",
+      "name": "Alex Creator",
+      "email": "alex.creator@gmail.com",
+      "role": "admin",
+      "status": "active",
+      "invitedAt": "2026-11-23T08:05:00.656Z"
+    },
+    {
+      "id": "member_editor",
+      "name": "Maya Lin",
+      "email": "maya.editor@brandpilot.ai",
+      "role": "editor",
+      "status": "active",
+      "invitedAt": "2026-11-24T08:05:00.656Z"
+    },
+    {
+      "id": "member_writer",
+      "name": "Samira Patel",
+      "email": "samira.writes@brandpilot.ai",
+      "role": "writer",
+      "status": "active",
+      "invitedAt": "2026-11-26T08:05:00.656Z"
+    }
+  ],
+  "activeRole": "admin",
+  "approvalPortals": [
+    {
+      "id": "portal_demo_1",
+      "token": "acme-q4-launch-review",
+      "title": "Q4 Product Launch Week — Social Batch",
+      "clientName": "Acme Cloud Marketing",
+      "allowComments": true,
+      "allowApprove": true,
+      "posts": [
+        {
+          "id": "portal_post_1",
+          "title": "The 3-Tier Rule of High-Converting B2B Hooks",
+          "content": "Most B2B companies write content like a corporate press release. Nobody reads press releases on LinkedIn.\n\nHere is the 3-tier framework our team uses to generate 1.2M monthly impressions without paying a dime for ads.",
+          "platform": "linkedin",
+          "scheduledDate": "2026-11-29T08:05:00.656Z",
+          "reviewStatus": "pending"
+        },
+        {
+          "id": "portal_post_2",
+          "title": "Launch Day Thread: 4 Workflows That Saved 20 Hours",
+          "content": "1/ We rebuilt our entire weekly content loop in 4 hours. Bookmark these 4 workflows if you run lean marketing:",
+          "platform": "x",
+          "scheduledDate": "2026-11-29T14:05:00.656Z",
+          "reviewStatus": "approved"
+        }
+      ],
+      "comments": [
+        {
+          "id": "cmt_seed_1",
+          "postId": "portal_post_2",
+          "authorName": "Jordan (Acme Client)",
+          "authorRole": "client",
+          "text": "Love the pacing on tweet 1 — approved to go live Thursday morning.",
+          "createdAt": "2026-11-28T05:05:00.656Z"
+        }
+      ],
+      "createdAt": "2026-11-27T14:05:00.656Z",
+      "updatedAt": "2026-11-28T05:05:00.656Z"
+    }
+  ],
+  "trackedLinks": [
+    {
+      "id": "lnk_1",
+      "code": "bp_guide",
+      "title": "B2B Growth Playbook Landing Page",
+      "destinationUrl": "https://brandpilot.ai/docs",
+      "fullUtmUrl": "https://brandpilot.ai/docs?utm_source=linkedin&utm_medium=social&utm_campaign=b2b_hooks_q4",
+      "platform": "linkedin",
+      "utmSource": "linkedin",
+      "utmMedium": "social",
+      "utmCampaign": "b2b_hooks_q4",
+      "utmContent": "first_comment",
+      "clicks": 65,
+      "conversions": 11,
+      "createdAt": "2026-11-25T08:05:00.656Z",
+      "lastClickedAt": "2026-11-28T08:05:28.645Z"
+    },
+    {
+      "id": "lnk_2",
+      "code": "bp_kit",
+      "title": "Creator Workflow Kit (X & IG)",
+      "destinationUrl": "https://brandpilot.ai/pricing",
+      "fullUtmUrl": "https://brandpilot.ai/pricing?utm_source=x&utm_medium=social&utm_campaign=creator_kit",
+      "platform": "x",
+      "utmSource": "x",
+      "utmMedium": "social",
+      "utmCampaign": "creator_kit",
+      "utmContent": "auto_dm",
+      "clicks": 49,
+      "conversions": 8,
+      "createdAt": "2026-11-26T08:05:00.656Z",
+      "lastClickedAt": "2026-11-28T04:05:00.656Z"
+    }
+  ],
+  "clickEvents": [
+    {
+      "id": "clk_04b21e5d10",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-28T08:05:28.645Z",
+      "dayOfWeek": 6,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "direct"
+    },
+    {
+      "id": "clk_seed_0_0",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T08:05:00.656Z",
+      "dayOfWeek": 1,
+      "hour": 8,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_0_1",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T07:05:00.656Z",
+      "dayOfWeek": 1,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_0_2",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T06:05:00.656Z",
+      "dayOfWeek": 1,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_0_3",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T05:05:00.656Z",
+      "dayOfWeek": 1,
+      "hour": 8,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_0_4",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T04:05:00.656Z",
+      "dayOfWeek": 1,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_0_5",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T03:05:00.656Z",
+      "dayOfWeek": 1,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_0_6",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T02:05:00.656Z",
+      "dayOfWeek": 1,
+      "hour": 8,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_0_7",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T01:05:00.656Z",
+      "dayOfWeek": 1,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_0_8",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T00:05:00.656Z",
+      "dayOfWeek": 1,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_0",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-23T08:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_1",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-23T07:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_2",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-23T06:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_3",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-23T05:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_4",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-23T04:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_5",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-23T03:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_6",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-23T02:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_7",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-23T01:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_8",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-23T00:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_9",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T23:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_10",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T22:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_11",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T21:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_12",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T20:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_1_13",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-22T19:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 9,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_2_0",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-24T08:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 8,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_2_1",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-24T07:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_2_2",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-24T06:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_2_3",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-24T05:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 8,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_2_4",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-24T04:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_2_5",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-24T03:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_2_6",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-24T02:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 8,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_2_7",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-24T01:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_2_8",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-24T00:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_2_9",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-23T23:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 8,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_2_10",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-23T22:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 8,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_3_0",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-25T08:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 12,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_3_1",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-25T07:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_3_2",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-25T06:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_3_3",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-25T05:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 12,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_3_4",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-25T04:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_3_5",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-25T03:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_3_6",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-25T02:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 12,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_3_7",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-25T01:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_3_8",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-25T00:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_3_9",
+      "code": "bp_guide",
+      "platform": "linkedin",
+      "timestamp": "2026-11-24T23:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 12,
+      "device": "Mobile",
+      "referer": "https://linkedin.com/"
+    },
+    {
+      "id": "clk_seed_4_0",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-23T08:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Mobile",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_4_1",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-23T07:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_4_2",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-23T06:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_4_3",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-23T05:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Mobile",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_4_4",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-23T04:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_4_5",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-23T03:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_4_6",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-23T02:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Mobile",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_4_7",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-23T01:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_4_8",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-23T00:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_4_9",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-22T23:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Mobile",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_4_10",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-22T22:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_4_11",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-22T21:05:00.656Z",
+      "dayOfWeek": 2,
+      "hour": 12,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_0",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-25T08:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Mobile",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_1",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-25T07:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_2",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-25T06:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_3",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-25T05:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Mobile",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_4",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-25T04:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_5",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-25T03:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_6",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-25T02:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Mobile",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_7",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-25T01:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_8",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-25T00:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_9",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-24T23:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Mobile",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_10",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-24T22:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_11",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-24T21:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_12",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-24T20:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Mobile",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_13",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-24T19:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_5_14",
+      "code": "bp_kit",
+      "platform": "x",
+      "timestamp": "2026-11-24T18:05:00.656Z",
+      "dayOfWeek": 4,
+      "hour": 17,
+      "device": "Desktop",
+      "referer": "https://x.com/"
+    },
+    {
+      "id": "clk_seed_6_0",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-26T08:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Mobile",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_1",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-26T07:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_2",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-26T06:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_3",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-26T05:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Mobile",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_4",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-26T04:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_5",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-26T03:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_6",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-26T02:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Mobile",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_7",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-26T01:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_8",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-26T00:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_9",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-25T23:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Mobile",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_10",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-25T22:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_11",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-25T21:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_6_12",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-25T20:05:00.656Z",
+      "dayOfWeek": 5,
+      "hour": 18,
+      "device": "Mobile",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_7_0",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-27T08:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 11,
+      "device": "Mobile",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_7_1",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-27T07:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 11,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_7_2",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-27T06:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 11,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_7_3",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-27T05:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 11,
+      "device": "Mobile",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_7_4",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-27T04:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 11,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_7_5",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-27T03:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 11,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_7_6",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-27T02:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 11,
+      "device": "Mobile",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_7_7",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-27T01:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 11,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_7_8",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-27T00:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 11,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_7_9",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-26T23:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 11,
+      "device": "Mobile",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_7_10",
+      "code": "bp_kit",
+      "platform": "instagram",
+      "timestamp": "2026-11-26T22:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 11,
+      "device": "Desktop",
+      "referer": "https://instagram.com/"
+    },
+    {
+      "id": "clk_seed_8_0",
+      "code": "bp_kit",
+      "platform": "youtube",
+      "timestamp": "2026-11-21T08:05:00.656Z",
+      "dayOfWeek": 0,
+      "hour": 19,
+      "device": "Mobile",
+      "referer": "https://youtube.com/"
+    },
+    {
+      "id": "clk_seed_8_1",
+      "code": "bp_kit",
+      "platform": "youtube",
+      "timestamp": "2026-11-21T07:05:00.656Z",
+      "dayOfWeek": 0,
+      "hour": 19,
+      "device": "Desktop",
+      "referer": "https://youtube.com/"
+    },
+    {
+      "id": "clk_seed_8_2",
+      "code": "bp_kit",
+      "platform": "youtube",
+      "timestamp": "2026-11-21T06:05:00.656Z",
+      "dayOfWeek": 0,
+      "hour": 19,
+      "device": "Desktop",
+      "referer": "https://youtube.com/"
+    },
+    {
+      "id": "clk_seed_8_3",
+      "code": "bp_kit",
+      "platform": "youtube",
+      "timestamp": "2026-11-21T05:05:00.656Z",
+      "dayOfWeek": 0,
+      "hour": 19,
+      "device": "Mobile",
+      "referer": "https://youtube.com/"
+    },
+    {
+      "id": "clk_seed_8_4",
+      "code": "bp_kit",
+      "platform": "youtube",
+      "timestamp": "2026-11-21T04:05:00.656Z",
+      "dayOfWeek": 0,
+      "hour": 19,
+      "device": "Desktop",
+      "referer": "https://youtube.com/"
+    },
+    {
+      "id": "clk_seed_8_5",
+      "code": "bp_kit",
+      "platform": "youtube",
+      "timestamp": "2026-11-21T03:05:00.656Z",
+      "dayOfWeek": 0,
+      "hour": 19,
+      "device": "Desktop",
+      "referer": "https://youtube.com/"
+    },
+    {
+      "id": "clk_seed_8_6",
+      "code": "bp_kit",
+      "platform": "youtube",
+      "timestamp": "2026-11-21T02:05:00.656Z",
+      "dayOfWeek": 0,
+      "hour": 19,
+      "device": "Mobile",
+      "referer": "https://youtube.com/"
+    },
+    {
+      "id": "clk_seed_8_7",
+      "code": "bp_kit",
+      "platform": "youtube",
+      "timestamp": "2026-11-21T01:05:00.656Z",
+      "dayOfWeek": 0,
+      "hour": 19,
+      "device": "Desktop",
+      "referer": "https://youtube.com/"
+    },
+    {
+      "id": "clk_seed_8_8",
+      "code": "bp_kit",
+      "platform": "youtube",
+      "timestamp": "2026-11-21T00:05:00.656Z",
+      "dayOfWeek": 0,
+      "hour": 19,
+      "device": "Desktop",
+      "referer": "https://youtube.com/"
+    },
+    {
+      "id": "clk_seed_8_9",
+      "code": "bp_kit",
+      "platform": "youtube",
+      "timestamp": "2026-11-20T23:05:00.656Z",
+      "dayOfWeek": 0,
+      "hour": 19,
+      "device": "Mobile",
+      "referer": "https://youtube.com/"
+    },
+    {
+      "id": "clk_seed_9_0",
+      "code": "bp_kit",
+      "platform": "reddit",
+      "timestamp": "2026-11-24T08:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 20,
+      "device": "Mobile",
+      "referer": "https://reddit.com/"
+    },
+    {
+      "id": "clk_seed_9_1",
+      "code": "bp_kit",
+      "platform": "reddit",
+      "timestamp": "2026-11-24T07:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 20,
+      "device": "Desktop",
+      "referer": "https://reddit.com/"
+    },
+    {
+      "id": "clk_seed_9_2",
+      "code": "bp_kit",
+      "platform": "reddit",
+      "timestamp": "2026-11-24T06:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 20,
+      "device": "Desktop",
+      "referer": "https://reddit.com/"
+    },
+    {
+      "id": "clk_seed_9_3",
+      "code": "bp_kit",
+      "platform": "reddit",
+      "timestamp": "2026-11-24T05:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 20,
+      "device": "Mobile",
+      "referer": "https://reddit.com/"
+    },
+    {
+      "id": "clk_seed_9_4",
+      "code": "bp_kit",
+      "platform": "reddit",
+      "timestamp": "2026-11-24T04:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 20,
+      "device": "Desktop",
+      "referer": "https://reddit.com/"
+    },
+    {
+      "id": "clk_seed_9_5",
+      "code": "bp_kit",
+      "platform": "reddit",
+      "timestamp": "2026-11-24T03:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 20,
+      "device": "Desktop",
+      "referer": "https://reddit.com/"
+    },
+    {
+      "id": "clk_seed_9_6",
+      "code": "bp_kit",
+      "platform": "reddit",
+      "timestamp": "2026-11-24T02:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 20,
+      "device": "Mobile",
+      "referer": "https://reddit.com/"
+    },
+    {
+      "id": "clk_seed_9_7",
+      "code": "bp_kit",
+      "platform": "reddit",
+      "timestamp": "2026-11-24T01:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 20,
+      "device": "Desktop",
+      "referer": "https://reddit.com/"
+    },
+    {
+      "id": "clk_seed_9_8",
+      "code": "bp_kit",
+      "platform": "reddit",
+      "timestamp": "2026-11-24T00:05:00.656Z",
+      "dayOfWeek": 3,
+      "hour": 20,
+      "device": "Desktop",
+      "referer": "https://reddit.com/"
+    },
+    {
+      "id": "clk_seed_10_0",
+      "code": "bp_kit",
+      "platform": "pinterest",
+      "timestamp": "2026-11-27T08:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 15,
+      "device": "Mobile",
+      "referer": "https://pinterest.com/"
+    },
+    {
+      "id": "clk_seed_10_1",
+      "code": "bp_kit",
+      "platform": "pinterest",
+      "timestamp": "2026-11-27T07:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 15,
+      "device": "Desktop",
+      "referer": "https://pinterest.com/"
+    },
+    {
+      "id": "clk_seed_10_2",
+      "code": "bp_kit",
+      "platform": "pinterest",
+      "timestamp": "2026-11-27T06:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 15,
+      "device": "Desktop",
+      "referer": "https://pinterest.com/"
+    },
+    {
+      "id": "clk_seed_10_3",
+      "code": "bp_kit",
+      "platform": "pinterest",
+      "timestamp": "2026-11-27T05:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 15,
+      "device": "Mobile",
+      "referer": "https://pinterest.com/"
+    },
+    {
+      "id": "clk_seed_10_4",
+      "code": "bp_kit",
+      "platform": "pinterest",
+      "timestamp": "2026-11-27T04:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 15,
+      "device": "Desktop",
+      "referer": "https://pinterest.com/"
+    },
+    {
+      "id": "clk_seed_10_5",
+      "code": "bp_kit",
+      "platform": "pinterest",
+      "timestamp": "2026-11-27T03:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 15,
+      "device": "Desktop",
+      "referer": "https://pinterest.com/"
+    },
+    {
+      "id": "clk_seed_10_6",
+      "code": "bp_kit",
+      "platform": "pinterest",
+      "timestamp": "2026-11-27T02:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 15,
+      "device": "Mobile",
+      "referer": "https://pinterest.com/"
+    },
+    {
+      "id": "clk_seed_10_7",
+      "code": "bp_kit",
+      "platform": "pinterest",
+      "timestamp": "2026-11-27T01:05:00.656Z",
+      "dayOfWeek": 6,
+      "hour": 15,
+      "device": "Desktop",
+      "referer": "https://pinterest.com/"
+    }
+  ],
+  "inboxThreads": [
+    {
+      "id": "msg_42bda58698",
+      "platform": "linkedin",
+      "senderName": "Sam Operator",
+      "senderHandle": "@samops",
+      "interactionType": "comment",
+      "content": "Can you send me the GUIDE please?",
+      "receivedAt": "2026-11-28T08:05:28.687Z",
+      "status": "auto_replied",
+      "replies": [
+        {
+          "id": "rep_bb9f194f",
+          "sender": "auto_dm",
+          "senderLabel": "Auto-DM (GUIDE)",
+          "text": "Hey Sam! Thanks for commenting — here is the full B2B Growth Playbook link as promised: /r/bp_guide",
+          "sentAt": "2026-11-28T08:05:28.688Z"
+        }
+      ],
+      "triggeredRuleName": "B2B Playbook Keyword Auto-DM"
+    },
+    {
+      "id": "msg_1",
+      "platform": "linkedin",
+      "senderName": "Elena Rostova",
+      "senderHandle": "@elena-rostova",
+      "interactionType": "comment",
+      "postTitle": "The 3-Tier Rule of High-Converting B2B Hooks",
+      "content": "This breakdown is gold. Can you share the GUIDE template you mentioned?",
+      "receivedAt": "2026-11-28T07:25:00.656Z",
+      "status": "unread",
+      "replies": []
+    },
+    {
+      "id": "msg_2",
+      "platform": "x",
+      "senderName": "Marcus Chen",
+      "senderHandle": "@marcusbuilds",
+      "interactionType": "mention",
+      "postTitle": "10 AI Workflows that saved 20+ hours this sprint",
+      "content": "How are you attributing clicks back to specific X threads vs LinkedIn posts?",
+      "receivedAt": "2026-11-28T06:00:00.656Z",
+      "status": "unread",
+      "replies": []
+    },
+    {
+      "id": "msg_3",
+      "platform": "instagram",
+      "senderName": "Priya Kapoor",
+      "senderHandle": "@priya.studios",
+      "interactionType": "dm",
+      "content": "Saw your carousel hook tips — does BrandPilot connect directly to IG Business?",
+      "receivedAt": "2026-11-28T04:05:00.656Z",
+      "status": "replied",
+      "replies": [
+        {
+          "id": "rep_seed_1",
+          "sender": "me",
+          "senderLabel": "Alex Creator",
+          "text": "Yes! Connect your Instagram Business profile from the Apps screen via official Meta OAuth.",
+          "sentAt": "2026-11-28T04:35:00.656Z"
+        }
+      ]
+    }
+  ],
+  "autoDmRules": [
+    {
+      "id": "rule_guide_1",
+      "name": "B2B Playbook Keyword Auto-DM",
+      "platform": "all",
+      "keyword": "GUIDE",
+      "matchType": "contains",
+      "dmTemplate": "Hey {{name}}! Thanks for commenting — here is the full B2B Growth Playbook link as promised: {{link}}",
+      "shortLinkCode": "bp_guide",
+      "isActive": true,
+      "triggeredCount": 20,
+      "conversionsCount": 7,
+      "createdAt": "2026-11-24T08:05:00.656Z"
+    },
+    {
+      "id": "rule_kit_2",
+      "name": "Creator Workflow Kit Trigger",
+      "platform": "x",
+      "keyword": "KIT",
+      "matchType": "contains",
+      "dmTemplate": "Sent over! Grab the 4-hour content batching workflow kit right here, {{name}}: {{link}}",
+      "shortLinkCode": "bp_kit",
+      "isActive": true,
+      "triggeredCount": 12,
+      "conversionsCount": 4,
+      "createdAt": "2026-11-25T08:05:00.656Z"
+    }
+  ],
+  "autoDmLogs": [
+    {
+      "id": "dmlog_e09c4c94",
+      "ruleId": "rule_guide_1",
+      "ruleName": "B2B Playbook Keyword Auto-DM",
+      "threadId": "msg_42bda58698",
+      "platform": "linkedin",
+      "recipientHandle": "@samops",
+      "keywordMatched": "GUIDE",
+      "dmSent": "Hey Sam! Thanks for commenting — here is the full B2B Growth Playbook link as promised: /r/bp_guide",
+      "timestamp": "2026-11-28T08:05:28.688Z"
+    },
+    {
+      "id": "dm_log_seed_1",
+      "ruleId": "rule_guide_1",
+      "ruleName": "B2B Playbook Keyword Auto-DM",
+      "threadId": "msg_seed_log",
+      "platform": "linkedin",
+      "recipientHandle": "@daniel_k_ops",
+      "keywordMatched": "GUIDE",
+      "dmSent": "Hey Daniel! Thanks for commenting — here is the full B2B Growth Playbook link as promised: /r/bp_guide",
+      "timestamp": "2026-11-28T02:05:00.656Z"
+    }
+  ]
+}

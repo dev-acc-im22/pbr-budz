@@ -425,7 +425,7 @@ const Navbar = () => {
                 </AnimatePresence>
               </div>
             ) : (
-              /* Unauthenticated View: Theme Toggle + Sign In / Start Free (NO Settings Menu) */
+              /* Unauthenticated View: Theme Toggle + Single Get started for free CTA (NO Settings Menu) */
               <>
                 <button
                   onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
@@ -440,21 +440,13 @@ const Navbar = () => {
                   <span className="hidden xl:inline">{theme === "dark" ? "Light" : "Dark"}</span>
                 </button>
 
-                <div className="flex items-center gap-2">
-                  <Link
-                    to="/login"
-                    className="px-4 py-2 rounded-xl text-zinc-300 hover:text-white text-xs font-bold hover:bg-white/10 transition-colors"
-                  >
-                    Sign In
-                  </Link>
-                  <Link
-                    to="/create-account"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#5A54F9] hover:bg-[#4842e8] text-white font-bold text-xs shadow-md shadow-indigo-500/30 transition-all"
-                  >
-                    <Sparkles className="h-3.5 w-3.5" />
-                    <span>Start Free</span>
-                  </Link>
-                </div>
+                <Link
+                  to="/create-account"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#5A54F9] hover:bg-[#4842e8] text-white font-bold text-xs shadow-md shadow-indigo-500/30 transition-all whitespace-nowrap shrink-0"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  <span>Get started for free</span>
+                </Link>
               </>
             )}
           </div>
@@ -672,20 +664,14 @@ const Navbar = () => {
                   </div>
                 </div>
 
-                <div className="pt-3 border-t border-white/10 space-y-2">
-                  <Link
-                    to="/login"
-                    onClick={() => setMobileOpen(false)}
-                    className="block text-center px-4 py-2.5 rounded-xl border border-white/10 text-zinc-200 hover:text-white font-bold text-xs hover:bg-white/10"
-                  >
-                    Sign In
-                  </Link>
+                <div className="pt-3 border-t border-white/10">
                   <Link
                     to="/create-account"
                     onClick={() => setMobileOpen(false)}
-                    className="block text-center px-4 py-3 rounded-xl bg-[#5A54F9] text-white font-bold text-xs shadow-lg shadow-indigo-500/30"
+                    className="flex items-center justify-center gap-1.5 px-4 py-3 rounded-xl bg-[#5A54F9] hover:bg-[#4842e8] text-white font-bold text-xs shadow-lg shadow-indigo-500/30 transition-all"
                   >
-                    Start Free 14-Day Trial
+                    <Sparkles className="h-3.5 w-3.5" />
+                    <span>Get started for free</span>
                   </Link>
                 </div>
               </>

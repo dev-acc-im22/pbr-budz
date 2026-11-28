@@ -21,6 +21,10 @@ import {
   Check,
   Lock,
   ShieldCheck,
+  Fingerprint,
+  BarChart3,
+  Inbox,
+  UserCheck,
 } from "lucide-react";
 import {
   ConnectedChannel,
@@ -149,6 +153,24 @@ const DRAWER_APPS: DrawerApp[] = [
     iconBg: "bg-teal-600",
     icon: Repeat,
   },
+  {
+    id: "analytics-links",
+    name: "Analytics & Links",
+    subtitle: "UTMs & best-time heatmap",
+    category: "scheduling",
+    path: "/tools/analytics-links",
+    iconBg: "bg-violet-600",
+    icon: BarChart3,
+  },
+  {
+    id: "unified-inbox",
+    name: "Unified Inbox",
+    subtitle: "Comments & Auto-DM",
+    category: "scheduling",
+    path: "/tools/unified-inbox",
+    iconBg: "bg-cyan-600",
+    icon: Inbox,
+  },
 
   // Section 2B: Content Creation Studios
   {
@@ -187,8 +209,26 @@ const DRAWER_APPS: DrawerApp[] = [
     iconBg: "bg-slate-700",
     icon: FileText,
   },
+  {
+    id: "brand-voice",
+    name: "Brand Voice & Vault",
+    subtitle: "Voice DNA & swipe file",
+    category: "creation",
+    path: "/tools/brand-voice",
+    iconBg: "bg-rose-600",
+    icon: Fingerprint,
+  },
 
   // Section 2C: Workspace & Guides
+  {
+    id: "team-approvals",
+    name: "Team & Approvals",
+    subtitle: "Roles & client portals",
+    category: "workspace",
+    path: "/tools/team-approvals",
+    iconBg: "bg-emerald-700",
+    icon: UserCheck,
+  },
   {
     id: "settings",
     name: "Settings",

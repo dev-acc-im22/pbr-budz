@@ -1,4 +1,7 @@
 import { GoogleGenAI, Type } from "@google/genai";
+import { AsyncLocalStorage } from "node:async_hooks";
+
+const voiceContextStorage = new AsyncLocalStorage<string>();
 
 // Primary and fallback models per Google AI Studio guidelines
 const TEXT_MODELS = [
@@ -32,6 +35,11 @@ export async function generateWithFallback(
     throw new Error("NO_API_KEY");
   }
 
+  const activeVoice = voiceContextStorage.getStore();
+  const finalPrompt = activeVoice
+    ? `${activeVoice}\n\nCRITICAL: Adopt the Brand Voice DNA above in tone, cadence, and vocabulary while fulfilling the request below.\n\n---\n${prompt}`
+    : prompt;
+
   let lastError: unknown = null;
   for (const model of TEXT_MODELS) {
     try {
@@ -45,7 +53,7 @@ export async function generateWithFallback(
 
       const response = await ai.models.generateContent({
         model,
-        contents: prompt,
+        contents: finalPrompt,
         config: Object.keys(config).length > 0 ? config : undefined,
       });
 
@@ -153,7 +161,16 @@ export function getContextualInstaCaptions(topic: string) {
 }
 
 // Master dispatch handler
-export async function handleGeminiAction(action: string, payload: Record<string, unknown>): Promise<unknown> {
+export async function handleGeminiAction(
+  action: string,
+  payload: Record<string, unknown>,
+  voiceDirective?: string
+): Promise<unknown> {
+  const effectiveVoice = action === "analyzeBrandVoice" ? undefined : voiceDirective;
+  return voiceContextStorage.run(effectiveVoice || "", () => executeGeminiAction(action, payload));
+}
+
+async function executeGeminiAction(action: string, payload: Record<string, unknown>): Promise<unknown> {
   switch (action) {
     case "generateLinkedInPosts": {
       const topic = String(payload.topic || "");
@@ -1000,6 +1017,152 @@ Return a JSON array with one entry per requested target, matching its exact plat
       }
 
       return targets.map(buildFallbackRepurpose);
+    }
+
+    case "analyzeBrandVoice": {
+      const name = String(payload.name || "Custom Brand Voice").trim();
+      const sourceType = String(payload.sourceType || "posts");
+      const rawText = String(payload.rawText || "").trim();
+
+      const extractFallbackVoice = () => {
+        const lines = rawText
+          .split(/\n+/)
+          .map((l) => l.trim())
+          .filter((l) => l.length > 15);
+        const avgSentenceLen =
+          rawText.split(/[.!?]+/).filter((s) => s.trim().length > 0).length || 1;
+        const words = rawText
+          .toLowerCase()
+          .replace(/[^a-z0-9\s-]/g, " ")
+          .split(/\s+/)
+          .filter((w) => w.length > 4);
+        const stopWords = new Set([
+          "about", "their", "there", "these", "those", "which", "where", "would", "could", "should",
+          "every", "other", "after", "before", "being", "having", "using", "through", "between", "because",
+        ]);
+        const freq = new Map<string, number>();
+        for (const w of words) {
+          if (!stopWords.has(w)) {
+            freq.set(w, (freq.get(w) || 0) + 1);
+          }
+        }
+        const topWords = Array.from(freq.entries())
+          .sort((a, b) => b[1] - a[1])
+          .slice(0, 5)
+          .map(([w]) => w);
+
+        const usesNumbers = /\d+%|\d+\s*(days|hours|steps|ways)/i.test(rawText);
+        const usesQuestions = rawText.includes("?");
+        const toneTraits = [
+          usesNumbers ? "Metric-Driven" : "Clear & Practical",
+          avgSentenceLen > 8 ? "Scannable & Punchy" : "Structured & Narrative",
+          usesQuestions ? "Conversational" : "Authoritative",
+        ];
+        const sampleHook = lines[0]
+          ? lines[0].slice(0, 140)
+          : `Here is how ${name} approaches practical execution without generic fluff:`;
+
+        return {
+          summary: `Distilled from your ${sourceType} sample (${rawText.length.toLocaleString()} chars): ${toneTraits.join(", ").toLowerCase()} style focused on ${topWords.slice(0, 3).join(", ") || "clear takeaways"}.`,
+          toneTraits,
+          cadencePattern: usesQuestions
+            ? "Direct opening hook → 2–3 tight paragraphs or numbered steps → engaging question"
+            : "Sharp thesis statement → concrete breakdown → crisp closing takeaway",
+          vocabularyCues: topWords.length > 0 ? topWords : ["workflow", "results", "system", "practical"],
+          avoidList: ["synergy", "delve", "game-changer", "unlock your potential"],
+          sampleHook,
+          directivePrompt: `Adopt the "${name}" voice: stay ${toneTraits.join(", ").toLowerCase()}, mirror the rhythm of "${sampleHook.slice(0, 80)}", favor concrete terms like ${topWords.slice(0, 3).join(", ") || "actionable steps"}, and avoid generic hype.`,
+        };
+      };
+
+      const prompt = `Analyze the following ${sourceType} writing samples for brand voice "${name}" and extract a reusable Brand Voice DNA profile.
+
+SAMPLES:
+"""
+${rawText.slice(0, 8000)}
+"""
+
+Return structured JSON with:
+- summary: 1-2 sentence synthesis of the voice personality
+- toneTraits: 3 concise adjectives/phrases (e.g. "Direct & Operator-Led")
+- cadencePattern: sentence/paragraph rhythm description
+- vocabularyCues: 4-6 characteristic words/phrases used naturally
+- avoidList: 3-4 cliché words this voice avoids
+- sampleHook: an example 1-line opening hook written in this exact voice
+- directivePrompt: clear system instruction telling copywriters how to write in this exact voice`;
+
+      try {
+        const text = await generateWithFallback(prompt, {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              summary: { type: Type.STRING },
+              toneTraits: { type: Type.ARRAY, items: { type: Type.STRING } },
+              cadencePattern: { type: Type.STRING },
+              vocabularyCues: { type: Type.ARRAY, items: { type: Type.STRING } },
+              avoidList: { type: Type.ARRAY, items: { type: Type.STRING } },
+              sampleHook: { type: Type.STRING },
+              directivePrompt: { type: Type.STRING },
+            },
+            required: [
+              "summary",
+              "toneTraits",
+              "cadencePattern",
+              "vocabularyCues",
+              "avoidList",
+              "sampleHook",
+              "directivePrompt",
+            ],
+          },
+        });
+        const parsed = JSON.parse(text);
+        if (parsed && typeof parsed.summary === "string") {
+          return parsed;
+        }
+      } catch (err) {
+        console.warn("[GeminiServer] analyzeBrandVoice fallback applied:", err);
+      }
+
+      return extractFallbackVoice();
+    }
+
+    case "draftInboxReply": {
+      const platform = String(payload.platform || "linkedin");
+      const interactionType = String(payload.interactionType || "comment");
+      const senderName = String(payload.senderName || "there").split(" ")[0];
+      const content = String(payload.content || "");
+      const postTitle = String(payload.postTitle || "");
+
+      const prompt = `Write a concise, natural, human-sounding reply to a ${platform} ${interactionType} from ${senderName}.
+${postTitle ? `Original Post: "${postTitle}"` : ""}
+Incoming Message: "${content}"
+
+Keep it under 280 characters, helpful, conversational, and free of corporate buzzwords. Return ONLY the reply text.`;
+
+      try {
+        const text = await generateWithFallback(prompt);
+        if (text && text.trim()) {
+          return { reply: text.trim().replace(/^["']|["']$/g, "") };
+        }
+      } catch (err) {
+        console.warn("[GeminiServer] draftInboxReply fallback applied:", err);
+      }
+
+      const lower = content.toLowerCase();
+      if (lower.includes("guide") || lower.includes("template") || lower.includes("link")) {
+        return {
+          reply: `Hey ${senderName} — appreciate you reading! Happy to share the full breakdown and resource link with you here.`,
+        };
+      }
+      if (lower.includes("how") || lower.includes("connect") || lower.includes("attribut")) {
+        return {
+          reply: `Great question, ${senderName}! We tie every link back with UTM short links so you can see exact clicks per post in real time.`,
+        };
+      }
+      return {
+        reply: `Thanks for jumping in, ${senderName}! Glad that resonated — happy to share the behind-the-scenes details if helpful.`,
+      };
     }
 
     default: {

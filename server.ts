@@ -7,6 +7,12 @@ import cron from "node-cron";
 import { publishingEngine, VerifiedAccountInfo } from "./server/publishingEngine";
 import { getPublisher } from "./server/publishers/index";
 import { handleGeminiAction } from "./server/geminiServer";
+import {
+  growthEngine,
+  ROLE_PERMISSIONS,
+  SocialPlatform,
+  WorkspaceRole,
+} from "./server/growthEngine";
 
 const VALID_SOCIAL_PLATFORMS = ["linkedin", "instagram", "x", "youtube", "pinterest", "reddit"] as const;
 type ValidSocialPlatform = (typeof VALID_SOCIAL_PLATFORMS)[number];
@@ -25,6 +31,48 @@ const sanitizeSafeHttpUrl = (raw?: string): string => {
   } catch {
     return "";
   }
+};
+
+const isPublicHttpUrl = (raw: string): URL | null => {
+  try {
+    const normalized = raw.startsWith("http://") || raw.startsWith("https://") ? raw : `https://${raw}`;
+    const parsed = new URL(normalized);
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return null;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === "localhost" ||
+      host === "::1" ||
+      host.endsWith(".local") ||
+      host.endsWith(".internal") ||
+      host.startsWith("127.") ||
+      host.startsWith("10.") ||
+      host.startsWith("192.168.") ||
+      host.startsWith("169.254.") ||
+      host.startsWith("0.") ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      host.startsWith("fc") ||
+      host.startsWith("fd") ||
+      host.startsWith("fe80")
+    ) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+};
+
+const extractPlainTextFromHtml = (html: string): string => {
+  return html
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<noscript[\s\S]*?<\/noscript>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 8000);
 };
 
 const DEV_APP_URL = "https://ais-dev-4zigsuioqznuvxgyav6bnv-367217140407.asia-southeast1.run.app";
@@ -136,14 +184,15 @@ async function startServer() {
     res.json({ status: "ok" });
   });
 
-  // Gemini AI Generation API (Server-side proxy)
+  // Gemini AI Generation API (Server-side proxy with active Brand Voice DNA)
   app.post("/api/gemini/execute", async (req, res) => {
     try {
       const { action, payload = {} } = req.body;
       if (!action) {
         return res.status(400).json({ success: false, error: "Action is required" });
       }
-      const data = await handleGeminiAction(action, payload);
+      const activeDirective = growthEngine.getActiveVoiceDirective();
+      const data = await handleGeminiAction(action, payload, activeDirective);
       res.json({ success: true, data });
     } catch (error: unknown) {
       console.error("Error in /api/gemini/execute:", error);
@@ -653,6 +702,515 @@ async function startServer() {
       const err = error as Error;
       res.status(500).json({ success: false, error: err.message });
     }
+  });
+
+  // ==============================
+  // REAL-TIME SSE STREAM
+  // ==============================
+  app.get("/api/events/stream", (req, res) => {
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+      "X-Accel-Buffering": "no",
+    });
+
+    res.write(`data: ${JSON.stringify({ type: "connected", timestamp: new Date().toISOString() })}\n\n`);
+
+    const onUpdate = (evt: unknown) => {
+      try {
+        res.write(`data: ${JSON.stringify(evt)}\n\n`);
+      } catch {
+        // Ignore broken pipe on disconnect
+      }
+    };
+
+    growthEngine.events.on("update", onUpdate);
+    const heartbeat = setInterval(() => {
+      try {
+        res.write(`: heartbeat\n\n`);
+      } catch {
+        // Ignore
+      }
+    }, 25000);
+
+    req.on("close", () => {
+      clearInterval(heartbeat);
+      growthEngine.events.off("update", onUpdate);
+    });
+  });
+
+  // ==============================
+  // 1. BRAND VOICE DNA ROUTES
+  // ==============================
+  app.get("/api/voice/profiles", (req, res) => {
+    res.json({
+      profiles: growthEngine.getVoiceProfiles(),
+      activeProfile: growthEngine.getActiveVoiceProfile(),
+    });
+  });
+
+  app.post("/api/voice/analyze", async (req, res) => {
+    try {
+      const { name = "My Brand Voice", sourceType = "posts", rawText = "", websiteUrl = "" } = req.body || {};
+      let contentToAnalyze = typeof rawText === "string" ? rawText.trim() : "";
+      let sourceLabel =
+        sourceType === "posts"
+          ? "Imported past posts"
+          : sourceType === "docs"
+          ? "Product & messaging docs"
+          : "Website URL";
+
+      if (sourceType === "url") {
+        const safeUrl = isPublicHttpUrl(String(websiteUrl || contentToAnalyze || "").trim());
+        if (!safeUrl) {
+          return res.status(400).json({
+            success: false,
+            error: "Enter a valid public https:// or http:// website URL.",
+          });
+        }
+        sourceLabel = safeUrl.hostname;
+        try {
+          const resp = await axios.get(safeUrl.toString(), {
+            timeout: 8000,
+            maxContentLength: 2_000_000,
+            headers: { "User-Agent": "BrandPilotVoiceScanner/1.0" },
+          });
+          const extracted = extractPlainTextFromHtml(String(resp.data || ""));
+          if (extracted.length < 40) {
+            contentToAnalyze = `Website domain: ${safeUrl.hostname}. Brand messaging focused on practical product value, clear workflows, and measurable customer outcomes.`;
+          } else {
+            contentToAnalyze = extracted;
+          }
+        } catch (fetchErr: unknown) {
+          console.warn("[VoiceAnalyze] URL fetch failed:", (fetchErr as Error).message);
+          return res.status(400).json({
+            success: false,
+            error: "Could not reach that URL. Paste a snippet of your website copy directly instead.",
+          });
+        }
+      }
+
+      if (!contentToAnalyze || contentToAnalyze.length < 20) {
+        return res.status(400).json({
+          success: false,
+          error: "Provide at least a short writing sample (20+ characters) to extract Brand Voice DNA.",
+        });
+      }
+
+      const analysis = await handleGeminiAction("analyzeBrandVoice", {
+        name,
+        sourceType,
+        rawText: contentToAnalyze,
+      });
+
+      res.json({
+        success: true,
+        sourceLabel,
+        analysis,
+      });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.post("/api/voice/profiles", (req, res) => {
+    try {
+      const body = req.body || {};
+      if (!body.name || !body.directivePrompt) {
+        return res.status(400).json({ success: false, error: "Profile name and directive are required." });
+      }
+      const saved = growthEngine.saveVoiceProfile(
+        {
+          name: String(body.name).slice(0, 80),
+          sourceType: body.sourceType === "url" || body.sourceType === "docs" ? body.sourceType : "posts",
+          sourceLabel: String(body.sourceLabel || "Custom sample").slice(0, 120),
+          summary: String(body.summary || "").slice(0, 500),
+          toneTraits: Array.isArray(body.toneTraits) ? body.toneTraits.map(String).slice(0, 6) : [],
+          cadencePattern: String(body.cadencePattern || "").slice(0, 240),
+          vocabularyCues: Array.isArray(body.vocabularyCues) ? body.vocabularyCues.map(String).slice(0, 10) : [],
+          avoidList: Array.isArray(body.avoidList) ? body.avoidList.map(String).slice(0, 10) : [],
+          sampleHook: String(body.sampleHook || "").slice(0, 300),
+          directivePrompt: String(body.directivePrompt).slice(0, 1000),
+        },
+        body.activateImmediately !== false
+      );
+      res.json({ success: true, profile: saved, profiles: growthEngine.getVoiceProfiles() });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.post("/api/voice/profiles/:id/activate", (req, res) => {
+    const id = req.params.id === "none" ? null : req.params.id;
+    const profiles = growthEngine.activateVoiceProfile(id);
+    res.json({ success: true, profiles, activeProfile: growthEngine.getActiveVoiceProfile() });
+  });
+
+  app.delete("/api/voice/profiles/:id", (req, res) => {
+    const profiles = growthEngine.deleteVoiceProfile(req.params.id);
+    res.json({ success: true, profiles, activeProfile: growthEngine.getActiveVoiceProfile() });
+  });
+
+  // ==============================
+  // 2. ASSET VAULT & SWIPE FILE ROUTES
+  // ==============================
+  app.get("/api/vault/items", (req, res) => {
+    res.json({ items: growthEngine.getVaultItems() });
+  });
+
+  app.post("/api/vault/items", (req, res) => {
+    try {
+      const body = req.body || {};
+      if (!body.title || !body.content) {
+        return res.status(400).json({ success: false, error: "Title and content are required." });
+      }
+      const validType =
+        body.type === "media" || body.type === "swipe" || body.type === "brand_kit" ? body.type : "snippet";
+      const safeMedia = sanitizeSafeHttpUrl(body.mediaUrl);
+      const safeSource = sanitizeSafeHttpUrl(body.sourceUrl);
+      const created = growthEngine.addVaultItem({
+        type: validType,
+        title: String(body.title).trim().slice(0, 120),
+        content: String(body.content).trim().slice(0, 3000),
+        mediaUrl: safeMedia || undefined,
+        sourceUrl: safeSource || undefined,
+        platformTag: isValidPlatform(body.platformTag) ? body.platformTag : "all",
+        tags: Array.isArray(body.tags)
+          ? body.tags.map((t: unknown) => String(t).trim()).filter(Boolean).slice(0, 8)
+          : [],
+      });
+      res.json({ success: true, item: created, items: growthEngine.getVaultItems() });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.post("/api/vault/items/:id/use", (req, res) => {
+    const item = growthEngine.incrementVaultUsage(req.params.id);
+    if (!item) return res.status(404).json({ success: false, error: "Vault item not found" });
+    res.json({ success: true, item });
+  });
+
+  app.delete("/api/vault/items/:id", (req, res) => {
+    const items = growthEngine.deleteVaultItem(req.params.id);
+    res.json({ success: true, items });
+  });
+
+  // ==============================
+  // 3. TEAM ROLES & CLIENT APPROVAL PORTALS
+  // ==============================
+  app.get("/api/workspace/team", (req, res) => {
+    res.json(growthEngine.getTeamState());
+  });
+
+  app.post("/api/workspace/role/active", (req, res) => {
+    const role = req.body?.role as WorkspaceRole;
+    if (!role || !(role in ROLE_PERMISSIONS)) {
+      return res.status(400).json({ success: false, error: "Invalid workspace role" });
+    }
+    res.json({ success: true, ...growthEngine.setActiveRole(role) });
+  });
+
+  app.post("/api/workspace/team/invite", (req, res) => {
+    const { name, email, role } = req.body || {};
+    if (!name || !email || !(role in ROLE_PERMISSIONS)) {
+      return res.status(400).json({ success: false, error: "Name, email, and valid role are required." });
+    }
+    const member = growthEngine.inviteTeamMember(String(name), String(email), role as WorkspaceRole);
+    res.json({ success: true, member, ...growthEngine.getTeamState() });
+  });
+
+  app.patch("/api/workspace/team/:id/role", (req, res) => {
+    const role = req.body?.role as WorkspaceRole;
+    if (!role || !(role in ROLE_PERMISSIONS)) {
+      return res.status(400).json({ success: false, error: "Invalid role" });
+    }
+    const member = growthEngine.updateMemberRole(req.params.id, role);
+    if (!member) return res.status(404).json({ success: false, error: "Member not found" });
+    res.json({ success: true, member, ...growthEngine.getTeamState() });
+  });
+
+  app.delete("/api/workspace/team/:id", (req, res) => {
+    growthEngine.removeTeamMember(req.params.id);
+    res.json({ success: true, ...growthEngine.getTeamState() });
+  });
+
+  app.get("/api/approvals", (req, res) => {
+    res.json({ portals: growthEngine.getApprovalPortals() });
+  });
+
+  app.post("/api/approvals", (req, res) => {
+    try {
+      const { title, clientName, allowComments = true, allowApprove = true, posts = [] } = req.body || {};
+      if (!title || !clientName || !Array.isArray(posts) || posts.length === 0) {
+        return res.status(400).json({
+          success: false,
+          error: "Portal title, client name, and at least one post are required.",
+        });
+      }
+      const normalizedPosts = posts.map((p: Record<string, unknown>, idx: number) => ({
+        id: String(p.id || `post_${idx + 1}`),
+        title: String(p.title || "Untitled Post").slice(0, 140),
+        content: String(p.content || "").slice(0, 5000),
+        platform: (isValidPlatform(p.platform) ? p.platform : "linkedin") as SocialPlatform,
+        scheduledDate: typeof p.scheduledDate === "string" ? p.scheduledDate : null,
+      }));
+
+      const portal = growthEngine.createApprovalPortal({
+        title: String(title),
+        clientName: String(clientName),
+        allowComments: Boolean(allowComments),
+        allowApprove: Boolean(allowApprove),
+        posts: normalizedPosts,
+      });
+
+      res.json({ success: true, portal, portals: growthEngine.getApprovalPortals() });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.delete("/api/approvals/:id", (req, res) => {
+    const portals = growthEngine.deleteApprovalPortal(req.params.id);
+    res.json({ success: true, portals });
+  });
+
+  // Public Client Portal endpoints (no auth required)
+  app.get("/api/approvals/portal/:token", (req, res) => {
+    const portal = growthEngine.getPortalByToken(req.params.token);
+    if (!portal) return res.status(404).json({ success: false, error: "Approval portal not found or expired." });
+    res.json({ success: true, portal });
+  });
+
+  app.post("/api/approvals/portal/:token/action", (req, res) => {
+    const { postId, action, authorName, authorRole, comment } = req.body || {};
+    if (!postId || !["approve", "request_changes", "comment"].includes(String(action))) {
+      return res.status(400).json({ success: false, error: "Valid postId and action are required." });
+    }
+    const updated = growthEngine.submitPortalAction(req.params.token, {
+      postId: String(postId),
+      action,
+      authorName: String(authorName || "Client Reviewer"),
+      authorRole: authorRole === "team" ? "team" : "client",
+      comment: typeof comment === "string" ? comment : undefined,
+    });
+    if (!updated) return res.status(404).json({ success: false, error: "Portal or post not found." });
+    res.json({ success: true, portal: updated });
+  });
+
+  // ==============================
+  // 4. TRACKED UTM SHORT LINKS, REDIRECT & DYNAMIC BEST-TIME ANALYTICS
+  // ==============================
+  app.get("/api/links", (req, res) => {
+    res.json({ links: growthEngine.getTrackedLinks() });
+  });
+
+  app.post("/api/links", (req, res) => {
+    try {
+      const {
+        title = "Tracked Social Link",
+        destinationUrl,
+        platform = "linkedin",
+        postId,
+        utmSource = "linkedin",
+        utmMedium = "social",
+        utmCampaign = "launch",
+        utmContent,
+      } = req.body || {};
+
+      const safeDest = sanitizeSafeHttpUrl(destinationUrl);
+      if (!safeDest) {
+        return res.status(400).json({
+          success: false,
+          error: "Enter a valid http:// or https:// destination URL.",
+        });
+      }
+
+      const link = growthEngine.createTrackedLink({
+        title: String(title),
+        destinationUrl: safeDest,
+        platform: isValidPlatform(platform) ? platform : "all",
+        postId: typeof postId === "string" ? postId : undefined,
+        utmSource: String(utmSource || platform || "social"),
+        utmMedium: String(utmMedium || "social"),
+        utmCampaign: String(utmCampaign || "campaign"),
+        utmContent: typeof utmContent === "string" ? utmContent : undefined,
+      });
+
+      res.json({ success: true, link, links: growthEngine.getTrackedLinks() });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.post("/api/links/:code/conversion", (req, res) => {
+    const link = growthEngine.recordConversion(req.params.code);
+    if (!link) return res.status(404).json({ success: false, error: "Short link not found" });
+    res.json({ success: true, link });
+  });
+
+  app.delete("/api/links/:id", (req, res) => {
+    const links = growthEngine.deleteTrackedLink(req.params.id);
+    res.json({ success: true, links });
+  });
+
+  // Real-time click tracking redirect endpoint
+  app.get("/r/:code", (req, res) => {
+    const link = growthEngine.resolveAndTrackClick(req.params.code, {
+      userAgent: req.get("user-agent"),
+      referer: req.get("referer"),
+    });
+    if (!link) {
+      return res.status(404).send("Tracked short link not found.");
+    }
+    const safeRedirect = sanitizeSafeHttpUrl(link.fullUtmUrl);
+    if (!safeRedirect) {
+      return res.status(400).send("Invalid destination URL.");
+    }
+    return res.redirect(302, safeRedirect);
+  });
+
+  app.get("/api/analytics/overview", (req, res) => {
+    res.json(growthEngine.getAnalyticsOverview());
+  });
+
+  app.get("/api/analytics/best-times", (req, res) => {
+    const rawPlatforms = typeof req.query.platforms === "string" ? req.query.platforms : "";
+    const parsed = rawPlatforms
+      .split(",")
+      .map((s) => s.trim())
+      .filter((s): s is SocialPlatform => isValidPlatform(s));
+    res.json(growthEngine.getBestTimesAnalytics(parsed.length > 0 ? parsed : undefined));
+  });
+
+  // ==============================
+  // 5. UNIFIED INBOX & AUTO-DM KEYWORD TRIGGERS
+  // ==============================
+  app.get("/api/inbox", (req, res) => {
+    res.json(growthEngine.getInboxState());
+  });
+
+  app.post("/api/inbox/:id/reply", (req, res) => {
+    const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
+    if (!text) return res.status(400).json({ success: false, error: "Reply text is required" });
+    const thread = growthEngine.addInboxReply(req.params.id, text, "me", req.body?.senderLabel || "Alex Creator");
+    if (!thread) return res.status(404).json({ success: false, error: "Thread not found" });
+    res.json({ success: true, thread });
+  });
+
+  app.post("/api/inbox/:id/ai-reply", async (req, res) => {
+    try {
+      const state = growthEngine.getInboxState();
+      const thread = state.threads.find((t) => t.id === req.params.id);
+      if (!thread) return res.status(404).json({ success: false, error: "Thread not found" });
+
+      const activeDirective = growthEngine.getActiveVoiceDirective();
+      const data = (await handleGeminiAction(
+        "draftInboxReply",
+        {
+          platform: thread.platform,
+          interactionType: thread.interactionType,
+          senderName: thread.senderName,
+          content: thread.content,
+          postTitle: thread.postTitle,
+        },
+        activeDirective
+      )) as { reply?: string };
+
+      res.json({ success: true, reply: data?.reply || "" });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.post("/api/inbox/inbound", (req, res) => {
+    try {
+      const {
+        platform = "linkedin",
+        senderName = "Jordan Lee",
+        senderHandle = "@jordan_ops",
+        interactionType = "comment",
+        content = "",
+        postTitle,
+      } = req.body || {};
+
+      if (!String(content).trim()) {
+        return res.status(400).json({ success: false, error: "Incoming message content is required." });
+      }
+      const validInboxPlatform =
+        platform === "x" || platform === "instagram" || platform === "youtube" || platform === "reddit"
+          ? platform
+          : "linkedin";
+      const validType = interactionType === "dm" || interactionType === "mention" ? interactionType : "comment";
+
+      const result = growthEngine.processInboundInteraction({
+        platform: validInboxPlatform,
+        senderName: String(senderName),
+        senderHandle: String(senderHandle),
+        interactionType: validType,
+        content: String(content),
+        postTitle: typeof postTitle === "string" ? postTitle : undefined,
+      });
+
+      res.json({ success: true, ...result });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.get("/api/automations", (req, res) => {
+    const state = growthEngine.getInboxState();
+    res.json({ rules: state.rules, logs: state.logs });
+  });
+
+  app.post("/api/automations", (req, res) => {
+    try {
+      const {
+        name,
+        platform = "all",
+        keyword,
+        matchType = "contains",
+        dmTemplate,
+        shortLinkCode,
+      } = req.body || {};
+      if (!name || !keyword || !dmTemplate) {
+        return res.status(400).json({
+          success: false,
+          error: "Rule name, trigger keyword, and DM template are required.",
+        });
+      }
+      const validPlatform =
+        platform === "linkedin" ||
+        platform === "x" ||
+        platform === "instagram" ||
+        platform === "youtube" ||
+        platform === "reddit"
+          ? platform
+          : "all";
+      const rule = growthEngine.createAutoDmRule({
+        name: String(name),
+        platform: validPlatform,
+        keyword: String(keyword),
+        matchType: matchType === "exact" ? "exact" : "contains",
+        dmTemplate: String(dmTemplate),
+        shortLinkCode: typeof shortLinkCode === "string" ? shortLinkCode : undefined,
+      });
+      res.json({ success: true, rule, rules: growthEngine.getInboxState().rules });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.patch("/api/automations/:id/toggle", (req, res) => {
+    const rule = growthEngine.toggleAutoDmRule(req.params.id);
+    if (!rule) return res.status(404).json({ success: false, error: "Rule not found" });
+    res.json({ success: true, rule, rules: growthEngine.getInboxState().rules });
+  });
+
+  app.delete("/api/automations/:id", (req, res) => {
+    const rules = growthEngine.deleteAutoDmRule(req.params.id);
+    res.json({ success: true, rules });
   });
 
   // Background Scheduler: runs every minute

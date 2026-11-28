@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useAuth } from "@/contexts/AuthContext";
-import { Check, Loader2, ArrowLeft } from "lucide-react";
+import { Check, Loader2, ArrowLeft, Sparkles } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 
 interface LoginScreenProps {
@@ -102,20 +102,28 @@ const LoginScreen = ({ initialMode }: LoginScreenProps) => {
 
   return (
     <div className="min-h-[calc(100vh-64px)] flex flex-col items-center justify-center bg-[#fbfcfd] dark:bg-[#0c0f17] px-4 py-12 sm:py-16">
-      {/* Header section matching reference */}
+      {/* Header section */}
       <div className="text-center max-w-lg mb-8 sm:mb-9 animate-in fade-in slide-in-from-top-3 duration-300">
         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-800 dark:text-slate-100 mb-2">
-          {mode === "signup" ? "Sign-up in seconds . . ." : "Sign-in in seconds . . ."}
+          {mode === "signup" ? "Get started in seconds" : "Sign-in in seconds"}
         </h1>
         <p className="text-sm sm:text-base text-slate-500 dark:text-slate-400 font-normal">
           {mode === "signup"
-            ? "Then start scheduling weeks of content in minutes"
-            : "Welcome back! Continue scheduling and growing your channels"}
+            ? "Avail up to a 7-day free trial and start scheduling weeks of content in minutes."
+            : "Welcome back! Continue scheduling and growing your channels."}
         </p>
       </div>
 
       {/* Main Reference Card */}
       <div className="w-full max-w-[460px] bg-white dark:bg-[#131823] border border-[#a7f3d0]/80 dark:border-emerald-800/40 rounded-2xl shadow-sm p-7 sm:p-9 relative z-10 transition-all">
+        {mode === "signup" && !codeSent && (
+          <div className="mb-5 flex items-center gap-2.5 rounded-xl border border-indigo-200/80 dark:border-indigo-500/30 bg-indigo-50/70 dark:bg-indigo-500/10 px-3.5 py-2.5 text-left">
+            <Sparkles className="w-4 h-4 text-[#5A54F9] dark:text-indigo-400 shrink-0" />
+            <p className="text-xs font-medium text-slate-700 dark:text-slate-200 leading-snug">
+              You can avail <span className="font-semibold text-[#5A54F9] dark:text-indigo-300">up to a 7-day free trial</span> with full access to every platform studio.
+            </p>
+          </div>
+        )}
         {!codeSent ? (
           <>
             {/* 1-Click Sign-up with Google Button */}

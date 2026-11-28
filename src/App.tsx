@@ -20,6 +20,11 @@ import ContentManagement from "./pages/tools/ContentManagement";
 import SchedulingCalendar from "./pages/tools/SchedulingCalendar";
 import EvergreenRecycle from "./pages/tools/EvergreenRecycle";
 import ScheduleFirstComment from "./pages/tools/ScheduleFirstComment";
+import BrandVoiceVault from "./pages/tools/BrandVoiceVault";
+import TeamApprovals from "./pages/tools/TeamApprovals";
+import AnalyticsLinks from "./pages/tools/AnalyticsLinks";
+import UnifiedInbox from "./pages/tools/UnifiedInbox";
+import ClientApprovalPortal from "./pages/ClientApprovalPortal";
 import ContentCalendarLanding from "./pages/ContentCalendarLanding";
 import PinterestAssist from "./pages/PinterestAssist";
 import RedditAssist from "./pages/RedditAssist";
@@ -86,6 +91,11 @@ const App = () => (
                   <Route path="/tools/scheduling-calendar" element={<SchedulingCalendar />} />
                   <Route path="/tools/evergreen-recycle" element={<EvergreenRecycle />} />
                   <Route path="/tools/schedule-first-comment" element={<ScheduleFirstComment />} />
+                  <Route path="/tools/brand-voice" element={<BrandVoiceVault />} />
+                  <Route path="/tools/team-approvals" element={<TeamApprovals />} />
+                  <Route path="/tools/analytics-links" element={<AnalyticsLinks />} />
+                  <Route path="/tools/unified-inbox" element={<UnifiedInbox />} />
+                  <Route path="/approve/:token" element={<ClientApprovalPortal />} />
                   <Route path="/schedule-first-comment" element={<ScheduleFirstComment />} />
                   <Route path="/content-calendar" element={<><Navbar /><ContentCalendarLanding /></>} />
                   <Route path="/pinterest-assist" element={<PinterestAssist />} />
