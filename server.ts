@@ -4,7 +4,7 @@ import path from "path";
 import crypto from "crypto";
 import axios from "axios";
 import cron from "node-cron";
-import { publishingEngine, VerifiedAccountInfo } from "./server/publishingEngine";
+import { publishingEngine, normalizePlatformKey, VerifiedAccountInfo } from "./server/publishingEngine";
 import { getPublisher } from "./server/publishers/index";
 import { handleGeminiAction } from "./server/geminiServer";
 import {
@@ -17,8 +17,13 @@ import {
 const VALID_SOCIAL_PLATFORMS = ["linkedin", "instagram", "x", "youtube", "pinterest", "reddit"] as const;
 type ValidSocialPlatform = (typeof VALID_SOCIAL_PLATFORMS)[number];
 
-const isValidPlatform = (val: unknown): val is ValidSocialPlatform =>
-  typeof val === "string" && (VALID_SOCIAL_PLATFORMS as readonly string[]).includes(val);
+const normalizePlatform = (val: unknown): string =>
+  typeof val === "string" ? normalizePlatformKey(val) : "";
+
+const isValidPlatform = (val: unknown): val is ValidSocialPlatform => {
+  const norm = normalizePlatform(val);
+  return (VALID_SOCIAL_PLATFORMS as readonly string[]).includes(norm);
+};
 
 const sanitizeSafeHttpUrl = (raw?: string): string => {
   if (!raw || typeof raw !== "string") return "";
@@ -172,26 +177,23 @@ async function startServer() {
 
   app.use(express.json());
 
-  // Default queue posting slots
-  let queueSlots = [
-    { id: "slot_morning", time: "09:00", label: "Morning Peak", days: [1, 2, 3, 4, 5] },
-    { id: "slot_midday", time: "13:30", label: "Midday Buzz", days: [1, 2, 3, 4, 5] },
-    { id: "slot_evening", time: "18:00", label: "Evening Catchup", days: [0, 1, 2, 3, 4, 5, 6] },
-  ];
-
   // API routes
   app.get("/api/health", (req, res) => {
     res.json({ status: "ok" });
   });
 
-  // Gemini AI Generation API (Server-side proxy with active Brand Voice DNA)
+  // Gemini AI Generation API (Server-side proxy with active Brand Voice DNA + Creator Bio)
   app.post("/api/gemini/execute", async (req, res) => {
     try {
       const { action, payload = {} } = req.body;
       if (!action) {
         return res.status(400).json({ success: false, error: "Action is required" });
       }
-      const activeDirective = growthEngine.getActiveVoiceDirective();
+      const voiceDirective = growthEngine.getActiveVoiceDirective();
+      const userBio = publishingEngine.getUserSettings().bio?.trim();
+      const activeDirective = [voiceDirective, userBio ? `Creator Persona Guidance: ${userBio}` : ""]
+        .filter(Boolean)
+        .join("\n\n") || undefined;
       const data = await handleGeminiAction(action, payload, activeDirective);
       res.json({ success: true, data });
     } catch (error: unknown) {
@@ -233,19 +235,20 @@ async function startServer() {
   });
 
   app.get("/api/publish/credentials", (req, res) => {
-    const platform = (req.query.platform as string) || "linkedin";
-    if (!isValidPlatform(platform)) {
+    const rawPlatform = (req.query.platform as string) || "linkedin";
+    if (!isValidPlatform(rawPlatform)) {
       return res.status(400).json({ success: false, error: "Unsupported platform" });
     }
-    res.json(publishingEngine.getCredentials(platform));
+    res.json(publishingEngine.getCredentials(normalizePlatform(rawPlatform)));
   });
 
   app.post("/api/publish/credentials", (req, res) => {
     try {
-      const { platform = "linkedin", accessToken, authorUrn, isSandboxMode } = req.body;
-      if (!isValidPlatform(platform)) {
+      const { platform: rawPlatform = "linkedin", accessToken, authorUrn, isSandboxMode } = req.body;
+      if (!isValidPlatform(rawPlatform)) {
         return res.status(400).json({ success: false, error: "Unsupported platform" });
       }
+      const platform = normalizePlatform(rawPlatform);
       const updated = publishingEngine.setCredentials(platform, {
         accessToken,
         authorUrn,
@@ -261,7 +264,7 @@ async function startServer() {
   app.post("/api/publish/authenticate", async (req, res) => {
     try {
       const {
-        platform,
+        platform: rawPlatform,
         handle,
         displayName,
         accountEmail,
@@ -271,9 +274,10 @@ async function startServer() {
         authorUrn,
       } = req.body || {};
 
-      if (!isValidPlatform(platform)) {
+      if (!isValidPlatform(rawPlatform)) {
         return res.status(400).json({ success: false, message: "Invalid social platform specified." });
       }
+      const platform = normalizePlatform(rawPlatform) as ValidSocialPlatform;
 
       const trimmedHandle = typeof handle === "string" ? handle.trim().slice(0, 120) : "";
       const trimmedName = typeof displayName === "string" ? displayName.trim().slice(0, 120) : "";
@@ -383,11 +387,11 @@ async function startServer() {
 
   app.post("/api/publish/disconnect", (req, res) => {
     try {
-      const { platform } = req.body || {};
-      if (!isValidPlatform(platform)) {
+      const { platform: rawPlatform } = req.body || {};
+      if (!isValidPlatform(rawPlatform)) {
         return res.status(400).json({ success: false, error: "Unsupported platform" });
       }
-      const credentials = publishingEngine.clearCredentials(platform);
+      const credentials = publishingEngine.clearCredentials(normalizePlatform(rawPlatform));
       res.json({ success: true, credentials });
     } catch (error: unknown) {
       const err = error as Error;
@@ -397,10 +401,11 @@ async function startServer() {
 
   app.post("/api/publish/test-connection", async (req, res) => {
     try {
-      const { platform = "linkedin", accessToken, authorUrn, isSandboxMode } = req.body;
-      if (!isValidPlatform(platform)) {
+      const { platform: rawPlatform = "linkedin", accessToken, authorUrn, isSandboxMode } = req.body;
+      if (!isValidPlatform(rawPlatform)) {
         return res.status(400).json({ valid: false, message: "Unsupported platform" });
       }
+      const platform = normalizePlatform(rawPlatform);
       const publisher = getPublisher(platform);
       const creds = accessToken || authorUrn !== undefined ? { accessToken, authorUrn, isSandboxMode } : undefined;
       const result = await publisher.verifyCredentials(creds);
@@ -413,10 +418,11 @@ async function startServer() {
 
   // Third-Party OAuth Popup Endpoints (External Provider URL Directly)
   app.get("/api/oauth/:platform/url", (req, res) => {
-    const platformParam = req.params.platform;
-    if (!isValidPlatform(platformParam)) {
+    const rawParam = req.params.platform;
+    if (!isValidPlatform(rawParam)) {
       return res.status(400).json({ configured: false, error: "Unsupported platform" });
     }
+    const platformParam = normalizePlatform(rawParam) as ValidSocialPlatform;
 
     const cfg = getOAuthConfig(platformParam);
     const appUrl = getBaseAppUrl();
@@ -475,7 +481,8 @@ async function startServer() {
   });
 
   const handleOAuthCallback = async (req: express.Request, res: express.Response) => {
-    const platformParam = req.params.platform;
+    const rawPlatformParam = req.params.platform;
+    const platformParam = normalizePlatform(rawPlatformParam) as ValidSocialPlatform;
     const code = typeof req.query.code === "string" ? req.query.code : "";
     const state = typeof req.query.state === "string" ? req.query.state : "";
     const oauthError = typeof req.query.error === "string" ? req.query.error : "";
@@ -506,7 +513,7 @@ async function startServer() {
 </html>`;
     };
 
-    if (!isValidPlatform(platformParam)) {
+    if (!isValidPlatform(rawPlatformParam)) {
       return res.status(400).send(renderCallbackHtml({ type: "OAUTH_AUTH_ERROR", error: "Unsupported platform" }, "Unsupported platform."));
     }
 
@@ -628,65 +635,75 @@ async function startServer() {
 
   app.get(["/api/oauth/:platform/callback", "/api/oauth/:platform/callback/"], handleOAuthCallback);
 
-  // Queue Slots Management
+  // Queue Slots Management (Persistent)
   app.get("/api/publish/queue-slots", (req, res) => {
-    res.json({ slots: queueSlots });
+    res.json({ slots: publishingEngine.getQueueSlots() });
   });
 
   app.post("/api/publish/queue-slots", (req, res) => {
     try {
       const { slots } = req.body;
-      if (Array.isArray(slots)) {
-        queueSlots = slots;
-      }
-      res.json({ success: true, slots: queueSlots });
+      const updated = Array.isArray(slots)
+        ? publishingEngine.setQueueSlots(slots)
+        : publishingEngine.getQueueSlots();
+      res.json({ success: true, slots: updated });
     } catch (error: unknown) {
       const err = error as Error;
       res.status(500).json({ success: false, error: err.message });
     }
   });
 
-  // Calculate next open queue slot
+  // Calculate next open collision-free queue slot
   app.get("/api/publish/next-slot", (req, res) => {
     try {
-      const now = new Date();
-      const currentDay = now.getDay();
-      const currentHours = now.getHours();
-      const currentMinutes = now.getMinutes();
+      res.json(publishingEngine.getNextAvailableSlot());
+    } catch (error: unknown) {
+      const err = error as Error;
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
 
-      // Find first slot today that is in the future
-      let nextDate: Date | null = null;
-      for (const slot of queueSlots) {
-        if (slot.days.includes(currentDay)) {
-          const [sH, sM] = slot.time.split(":").map(Number);
-          if (sH > currentHours || (sH === currentHours && sM > currentMinutes + 5)) {
-            nextDate = new Date(now);
-            nextDate.setHours(sH, sM, 0, 0);
-            break;
-          }
-        }
+  // Real-time Scheduled Jobs & Settings Sync Endpoints
+  app.get("/api/publish/jobs", (req, res) => {
+    res.json(publishingEngine.getJobsSnapshot());
+  });
+
+  app.post("/api/publish/jobs", async (req, res) => {
+    try {
+      const post = req.body;
+      if (!post || !post.id) {
+        return res.status(400).json({ success: false, error: "Post id is required" });
       }
-
-      // If no slot left today, find first slot in upcoming days
-      if (!nextDate) {
-        for (let d = 1; d <= 7; d++) {
-          const checkDate = new Date(now);
-          checkDate.setDate(now.getDate() + d);
-          const targetDay = checkDate.getDay();
-          const availableSlot = queueSlots.find((s) => s.days.includes(targetDay));
-          if (availableSlot) {
-            const [sH, sM] = availableSlot.time.split(":").map(Number);
-            checkDate.setHours(sH, sM, 0, 0);
-            nextDate = checkDate;
-            break;
-          }
-        }
+      const result = publishingEngine.upsertScheduledPost(post);
+      // If due immediately, trigger queue processing right away
+      if (result.queued && post.scheduledDate && new Date(post.scheduledDate) <= new Date()) {
+        void publishingEngine.processScheduledQueue();
       }
+      res.json({ success: true, ...result });
+    } catch (error: unknown) {
+      const err = error as Error;
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
 
-      res.json({
-        nextSlotTime: nextDate ? nextDate.toISOString() : new Date(Date.now() + 3600000).toISOString(),
-        formatted: nextDate ? nextDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "In 1 hour",
-      });
+  app.delete("/api/publish/jobs/:id", (req, res) => {
+    try {
+      const result = publishingEngine.removeScheduledPost(req.params.id);
+      res.json({ success: true, ...result });
+    } catch (error: unknown) {
+      const err = error as Error;
+      res.status(500).json({ success: false, error: err.message });
+    }
+  });
+
+  app.get("/api/publish/settings", (req, res) => {
+    res.json({ settings: publishingEngine.getUserSettings() });
+  });
+
+  app.post("/api/publish/settings", (req, res) => {
+    try {
+      const updated = publishingEngine.setUserSettings(req.body || {});
+      res.json({ success: true, settings: updated });
     } catch (error: unknown) {
       const err = error as Error;
       res.status(500).json({ success: false, error: err.message });
@@ -695,8 +712,11 @@ async function startServer() {
 
   app.post("/api/publish/sync-posts", (req, res) => {
     try {
-      const { posts = [] } = req.body;
-      const result = publishingEngine.syncPosts(posts);
+      const { posts = [], replaceQueue = false } = req.body || {};
+      const result = publishingEngine.syncPosts(posts, Boolean(replaceQueue));
+      if (Array.isArray(posts) && posts.some((p: { scheduledDate?: string }) => p.scheduledDate && new Date(p.scheduledDate) <= new Date())) {
+        void publishingEngine.processScheduledQueue();
+      }
       res.json({ success: true, ...result });
     } catch (error: unknown) {
       const err = error as Error;
@@ -726,6 +746,7 @@ async function startServer() {
     };
 
     growthEngine.events.on("update", onUpdate);
+    publishingEngine.events.on("update", onUpdate);
     const heartbeat = setInterval(() => {
       try {
         res.write(`: heartbeat\n\n`);
@@ -737,6 +758,7 @@ async function startServer() {
     req.on("close", () => {
       clearInterval(heartbeat);
       growthEngine.events.off("update", onUpdate);
+      publishingEngine.events.off("update", onUpdate);
     });
   });
 
@@ -1213,9 +1235,8 @@ async function startServer() {
     res.json({ success: true, rules });
   });
 
-  // Background Scheduler: runs every minute
-  cron.schedule("* * * * *", async () => {
-    console.log("[Scheduler] Evaluating pending social media posts...");
+  // Background Scheduler: real-time 10s tick + minute cron
+  const runSchedulerTick = async () => {
     try {
       const outcome = await publishingEngine.processScheduledQueue();
       if (outcome.processed > 0) {
@@ -1224,7 +1245,11 @@ async function startServer() {
     } catch (error) {
       console.error("[Scheduler] Error running scheduled tasks:", error);
     }
-  });
+  };
+
+  cron.schedule("* * * * *", runSchedulerTick);
+  setInterval(runSchedulerTick, 10000);
+  setTimeout(runSchedulerTick, 2000);
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {

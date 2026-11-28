@@ -1,4 +1,5 @@
 import React, { createContext, useContext, useState, useEffect } from "react";
+import { auth } from "@/services/firebaseService";
 
 export interface UserProfile {
   email: string;
@@ -55,11 +56,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setIsAuthenticated(true);
     localStorage.setItem("brandpilot_auth", "true");
     if (userData) {
+      const nextEmail = userData.email ?? user?.email ?? "user@example.com";
+      const nextName =
+        userData.name ?? user?.name ?? (nextEmail ? nextEmail.split("@")[0] : "Creator");
       const newUser: UserProfile = {
-        email: userData.email || "user@example.com",
-        name: userData.name || (userData.email ? userData.email.split("@")[0] : "Creator"),
-        avatar: userData.avatar,
-        provider: userData.provider || "email",
+        email: nextEmail,
+        name: nextName,
+        avatar: userData.avatar ?? user?.avatar,
+        provider: userData.provider ?? user?.provider ?? "email",
       };
       setUser(newUser);
     } else if (!user) {
@@ -78,12 +82,20 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     localStorage.removeItem("brandpilot_auth");
     localStorage.removeItem("brandpilot-mock-mode");
     localStorage.removeItem("brandpilot_user");
+    void auth.signOut().catch(() => {});
   };
 
   const toggleMockMode = () => {
     setIsMockModeState((prev) => {
       const next = !prev;
       localStorage.setItem("brandpilot-mock-mode", String(next));
+      if (next && !user) {
+        setUser({
+          email: "ghost@brandpilot.ai",
+          name: "Ghost Creator",
+          provider: "ghost",
+        });
+      }
       return next;
     });
   };

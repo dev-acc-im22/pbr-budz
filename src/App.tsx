@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { Toaster } from "@/components/ui/toaster";
 import { Toaster as Sonner } from "@/components/ui/sonner";
@@ -6,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { AuthProvider, useAuth } from "@/contexts/AuthContext";
+import { initRealtimePublishingSync } from "@/services/firebaseService";
 import LoginScreen from "@/components/LoginScreen";
 import Navbar from "@/components/Navbar";
 import Index from "./pages/Index";
@@ -41,6 +43,10 @@ const queryClient = new QueryClient();
 const AuthWrapper = ({ children }: { children: React.ReactNode }) => {
   const { isAuthenticated } = useAuth();
   const location = useLocation();
+
+  useEffect(() => {
+    return initRealtimePublishingSync();
+  }, []);
 
   const isProtectedRoute =
     location.pathname.startsWith('/tools') ||

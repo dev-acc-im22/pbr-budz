@@ -98,6 +98,10 @@ export class LinkedInPublisher implements PlatformPublisher {
     if (isSandbox || !token || !authorUrn) {
       const simulatedId = `urn:li:share:${Date.now()}`;
       const simulatedUrl = `https://www.linkedin.com/feed/update/${simulatedId}`;
+      const commentResult =
+        payload.firstComment && payload.firstComment.trim()
+          ? { success: true, commentId: `urn:li:comment:${Date.now()}` }
+          : undefined;
 
       return {
         success: true,
@@ -105,6 +109,7 @@ export class LinkedInPublisher implements PlatformPublisher {
         platformPostId: simulatedId,
         publishedUrl: simulatedUrl,
         isSimulated: true,
+        commentResult,
         timestamp: nowIso,
         details: {
           note: "Executed via Developer Sandbox. Set LINKEDIN_ACCESS_TOKEN and LINKEDIN_AUTHOR_URN to dispatch directly to live LinkedIn feed.",
@@ -170,7 +175,7 @@ export class LinkedInPublisher implements PlatformPublisher {
         platform: "linkedin",
         error: `LinkedIn dispatch failed: ${errMsg}`,
         timestamp: nowIso,
-        details: error.response?.data,
+        details: axiosErr.response?.data as Record<string, unknown> | undefined,
       };
     }
   }

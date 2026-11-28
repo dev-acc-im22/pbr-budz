@@ -1,7 +1,20 @@
 import { useState, useEffect } from "react";
+import { useNavigate, useLocation } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { useAuth } from "@/contexts/AuthContext";
 import { toast } from "sonner";
+import {
+  getUserSettings,
+  saveUserSettings,
+  disconnectPlatformAccount,
+} from "@/services/firebaseService";
+import {
+  ConnectedChannel,
+  SocialPlatformId,
+  defaultChannels,
+  disconnectChannel,
+  subscribeToConnectedChannels,
+} from "@/services/socialChannelsService";
 import { 
   User, 
   Share2, 
@@ -20,6 +33,8 @@ interface AccountSettingsModalProps {
 
 export const AccountSettingsModal = ({ isOpen, onClose }: AccountSettingsModalProps) => {
   const { user, login } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
   const [activeTab, setActiveTab] = useState<"profile" | "channels" | "preferences" | "billing">("profile");
 
   // Profile Form State
@@ -28,19 +43,42 @@ export const AccountSettingsModal = ({ isOpen, onClose }: AccountSettingsModalPr
   const [timezone, setTimezone] = useState("America/Los_Angeles (Pacific Time - GMT-7)");
   const [bio, setBio] = useState("Head of Growth @ BrandPilot. Building audience pipelines across 6 channels.");
 
-  // Connected Channels State
-  const [channels, setChannels] = useState([
-    { id: "linkedin", name: "LinkedIn", handle: "@alexvance-growth", connected: true, followers: "24.8K", color: "#0A66C2" },
-    { id: "instagram", name: "Instagram", handle: "@brandpilot.creator", connected: true, followers: "18.2K", color: "#E4405F" },
-    { id: "x", name: "X (Twitter)", handle: "@brandpilot_ai", connected: true, followers: "14.5K", color: "#000000" },
-    { id: "youtube", name: "YouTube", handle: "BrandPilot Studio", connected: true, followers: "8.9K", color: "#FF0000" },
-    { id: "pinterest", name: "Pinterest", handle: "@brandpilot_pins", connected: true, followers: "5.1K", color: "#BD081C" },
-    { id: "reddit", name: "Reddit", handle: "u/BrandPilotTeam", connected: true, followers: "3.4K karma", color: "#FF4500" },
-  ]);
+  // Connected Channels State (synced with real per-user channel authentication)
+  const [channels, setChannels] = useState<ConnectedChannel[]>(defaultChannels);
 
   // Preferences State
   const [smartScheduling, setSmartScheduling] = useState(true);
   const [emailDigest, setEmailDigest] = useState(true);
+
+  useEffect(() => {
+    if (user?.name) setName(user.name);
+    if (user?.email) setEmail(user.email);
+  }, [user?.name, user?.email, isOpen]);
+
+  useEffect(() => {
+    const unsub = subscribeToConnectedChannels(setChannels);
+    return () => unsub();
+  }, []);
+
+  useEffect(() => {
+    const loadSettings = async () => {
+      const saved = await getUserSettings().catch(() => null);
+      if (saved) {
+        if (saved.timezone) setTimezone(saved.timezone);
+        if (saved.bio !== undefined) setBio(saved.bio);
+        if (saved.smartScheduling !== undefined) setSmartScheduling(saved.smartScheduling);
+        if (saved.emailDigest !== undefined) setEmailDigest(saved.emailDigest);
+      }
+    };
+    if (isOpen) {
+      void loadSettings();
+    }
+    const handleSync = () => {
+      void loadSettings();
+    };
+    window.addEventListener("brandpilot_settings_updated", handleSync);
+    return () => window.removeEventListener("brandpilot_settings_updated", handleSync);
+  }, [isOpen]);
 
   // Close on Escape key
   useEffect(() => {
@@ -53,22 +91,27 @@ export const AccountSettingsModal = ({ isOpen, onClose }: AccountSettingsModalPr
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, [isOpen, onClose]);
 
-  const toggleChannel = (id: string) => {
-    setChannels((prev) =>
-      prev.map((c) => {
-        if (c.id === id) {
-          const next = !c.connected;
-          toast.success(next ? `Connected ${c.name}` : `Disconnected ${c.name}`);
-          return { ...c, connected: next };
-        }
-        return c;
-      })
-    );
+  const toggleChannel = async (id: SocialPlatformId) => {
+    const target = channels.find((c) => c.id === id);
+    if (!target) return;
+    if (target.isConnected) {
+      try {
+        await disconnectPlatformAccount(id);
+        await disconnectChannel(id);
+        toast.info(`Disconnected ${target.name}`);
+      } catch {
+        toast.error(`Failed to disconnect ${target.name}`);
+      }
+    } else {
+      onClose();
+      navigate(`/connect/${id}?next=${encodeURIComponent(location.pathname)}`);
+    }
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     login({ name, email });
+    await saveUserSettings({ timezone, bio, smartScheduling, emailDigest });
     toast.success("Account settings updated successfully!");
     onClose();
   };
@@ -280,31 +323,33 @@ export const AccountSettingsModal = ({ isOpen, onClose }: AccountSettingsModalPr
                         <div className="flex items-center gap-3">
                           <div
                             className="w-8 h-8 rounded-lg flex items-center justify-center text-white text-xs font-bold shrink-0"
-                            style={{ backgroundColor: c.color }}
+                            style={{ backgroundColor: c.brandColor }}
                           >
                             {c.name.charAt(0)}
                           </div>
                           <div>
                             <div className="text-xs font-bold text-white flex items-center gap-1.5">
                               <span>{c.name}</span>
-                              {c.connected && (
+                              {c.isConnected && (
                                 <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                               )}
                             </div>
-                            <div className="text-[11px] text-zinc-400">{c.handle}</div>
+                            <div className="text-[11px] text-zinc-400">
+                              {c.isConnected ? c.handle : "Not connected"}
+                            </div>
                           </div>
                         </div>
 
                         <button
                           type="button"
-                          onClick={() => toggleChannel(c.id)}
+                          onClick={() => void toggleChannel(c.id)}
                           className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                            c.connected
+                            c.isConnected
                               ? "bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 hover:bg-emerald-500/25"
                               : "bg-white/10 text-zinc-400 hover:text-white hover:bg-white/15"
                           }`}
                         >
-                          {c.connected ? "Connected" : "Connect"}
+                          {c.isConnected ? "Connected" : "Connect"}
                         </button>
                       </div>
                     ))}
@@ -324,7 +369,12 @@ export const AccountSettingsModal = ({ isOpen, onClose }: AccountSettingsModalPr
                     </div>
                     <button
                       type="button"
-                      onClick={() => setSmartScheduling(!smartScheduling)}
+                      onClick={() => {
+                        const next = !smartScheduling;
+                        setSmartScheduling(next);
+                        void saveUserSettings({ smartScheduling: next });
+                        toast.success(next ? "Smart Slot Timing enabled" : "Smart Slot Timing disabled");
+                      }}
                       className={`w-11 h-6 rounded-full transition-colors relative ${
                         smartScheduling ? "bg-indigo-600" : "bg-zinc-800"
                       }`}
@@ -346,7 +396,12 @@ export const AccountSettingsModal = ({ isOpen, onClose }: AccountSettingsModalPr
                     </div>
                     <button
                       type="button"
-                      onClick={() => setEmailDigest(!emailDigest)}
+                      onClick={() => {
+                        const next = !emailDigest;
+                        setEmailDigest(next);
+                        void saveUserSettings({ emailDigest: next });
+                        toast.success(next ? "Weekly Performance Digest enabled" : "Weekly Performance Digest muted");
+                      }}
                       className={`w-11 h-6 rounded-full transition-colors relative ${
                         emailDigest ? "bg-indigo-600" : "bg-zinc-800"
                       }`}

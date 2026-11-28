@@ -46,6 +46,7 @@ import {
   syncScheduledPostsToServer,
   getNextAvailableSlot,
   triggerSchedulerRun,
+  getQueueSlots,
 } from "@/services/firebaseService";
 import { getConnectedProfiles, getActiveProfile } from "@/services/linkedinProfileService";
 import { LinkedInProfile } from "@/types/linkedin";
@@ -129,16 +130,37 @@ const SchedulingCalendar = () => {
           setUserSettings(settings);
           setTempSettings(settings);
         } else {
-          setTempSettings({
+          const serverSlots = await getQueueSlots().catch(() => ({ slots: [] }));
+          const mappedSlots = Array.isArray(serverSlots?.slots) && serverSlots.slots.length > 0
+            ? serverSlots.slots.map((s: { time: string; days?: boolean[] }) => {
+                const match = String(s.time || "08:15").match(/(\d+):(\d+)\s*(AM|PM)?/i);
+                let h = match ? parseInt(match[1], 10) : 8;
+                const ampm = match?.[3]?.toUpperCase();
+                if (ampm === "PM" && h < 12) h += 12;
+                if (ampm === "AM" && h === 12) h = 0;
+                const daysArr = Array.isArray(s.days) && s.days.length === 7
+                  ? s.days
+                  : [true, true, true, true, true, false, false];
+                return { time: s.time, hours: h, days: daysArr };
+              })
+            : defaultTimeSlots;
+          const fallback = {
             timezone: "(GMT+5:30) India Standard Time",
-            timeSlots: defaultTimeSlots,
-          });
+            timeSlots: mappedSlots,
+          };
+          setUserSettings(fallback);
+          setTempSettings(fallback);
         }
       } catch (e) {
         console.warn("Using default settings", e);
       }
     };
-    fetchSettings();
+    void fetchSettings();
+
+    const handleSettingsUpdated = () => {
+      void fetchSettings();
+    };
+    window.addEventListener("brandpilot_settings_updated", handleSettingsUpdated);
 
     const unsubscribe = subscribeToAllPosts((posts) => {
       const drafts = posts.filter((p) => p.status === "draft");
@@ -148,10 +170,11 @@ const SchedulingCalendar = () => {
 
       // Automatically sync scheduled posts with the background server scheduler
       const scheduledOnly = posts.filter((p) => p.status === "scheduled");
-      syncScheduledPostsToServer(scheduledOnly);
+      void syncScheduledPostsToServer(scheduledOnly, true);
     });
 
     return () => {
+      window.removeEventListener("brandpilot_settings_updated", handleSettingsUpdated);
       unsubscribe();
     };
   }, []);
@@ -696,9 +719,36 @@ const SchedulingCalendar = () => {
                           const dayIndex = date.getDay() === 0 ? 6 : date.getDay() - 1;
                           if (!slot.days[dayIndex]) return null;
 
-                          const postsInSlot = filteredScheduledPosts.filter(post => {
+                          const activeDaySlots = userSettings.timeSlots
+                            .map((s, idx) => ({ s, idx }))
+                            .filter((item) => item.s.days[dayIndex]);
+
+                          const getSlotMinutes = (s: { time: string; hours: number }) => {
+                            const m = String(s.time || "").match(/(\d+):(\d+)\s*(AM|PM)?/i);
+                            if (!m) return s.hours * 60;
+                            let h = parseInt(m[1], 10);
+                            const mins = parseInt(m[2], 10);
+                            const ampm = m[3]?.toUpperCase();
+                            if (ampm === "PM" && h < 12) h += 12;
+                            if (ampm === "AM" && h === 12) h = 0;
+                            return h * 60 + mins;
+                          };
+
+                          const postsInSlot = filteredScheduledPosts.filter((post) => {
                             if (!post.scheduledDate) return false;
-                            return post.scheduledDate.toDateString() === date.toDateString() && post.scheduledDate.getHours() === slot.hours;
+                            if (post.scheduledDate.toDateString() !== date.toDateString()) return false;
+                            const postMinutes =
+                              post.scheduledDate.getHours() * 60 + post.scheduledDate.getMinutes();
+                            let nearestIdx = activeDaySlots[0]?.idx ?? j;
+                            let minDiff = Infinity;
+                            for (const item of activeDaySlots) {
+                              const diff = Math.abs(postMinutes - getSlotMinutes(item.s));
+                              if (diff < minDiff) {
+                                minDiff = diff;
+                                nearestIdx = item.idx;
+                              }
+                            }
+                            return nearestIdx === j;
                           });
 
                           return (

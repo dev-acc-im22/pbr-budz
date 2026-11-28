@@ -2,10 +2,10 @@ import { initializeApp, getApps } from 'firebase/app';
 import {
   getFirestore,
   collection,
-  addDoc,
   query,
   where,
   getDocs,
+  getDoc,
   Timestamp,
   doc,
   updateDoc,
@@ -87,6 +87,10 @@ void testConnection();
 export interface UserSettings {
   timezone: string;
   timeSlots: { time: string; hours: number; days: boolean[] }[];
+  bio?: string;
+  smartScheduling?: boolean;
+  emailDigest?: boolean;
+  evergreenAutoQueue?: boolean;
 }
 
 export interface Post {
@@ -104,6 +108,8 @@ export interface Post {
   errorMessage?: string;
   firstComment?: string;
   autoFirstComment?: boolean;
+  firstCommentDelay?: string;
+  tweets?: string[];
   profileName?: string;
   profileHeadline?: string;
   profileAvatar?: string;
@@ -262,59 +268,151 @@ const saveLocalPosts = (posts: Post[]) => {
   notifyLocalChange();
 };
 
+const DEFAULT_USER_SETTINGS: UserSettings = {
+  timezone: 'America/Los_Angeles (Pacific Time - GMT-7)',
+  timeSlots: [
+    { time: '08:15 AM', hours: 8, days: [true, true, true, true, true, false, false] },
+    { time: '12:15 PM', hours: 12, days: [true, true, true, true, true, false, false] },
+    { time: '05:15 PM', hours: 17, days: [true, true, true, true, true, true, true] },
+  ],
+  bio: 'Head of Growth @ BrandPilot. Scaling multi-channel presence across 6 networks.',
+  smartScheduling: true,
+  emailDigest: true,
+  evergreenAutoQueue: true,
+};
+
+const syncSingleJobToServer = async (post: Post) => {
+  if (!post?.id) return;
+  try {
+    if (post.status === 'scheduled') {
+      await fetch('/api/publish/jobs', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(post),
+      });
+    } else if (post.status === 'draft' || post.status === 'approved') {
+      await fetch(`/api/publish/jobs/${encodeURIComponent(post.id)}`, {
+        method: 'DELETE',
+      });
+    }
+  } catch (err) {
+    console.warn('Failed to sync job with server scheduler:', err);
+  }
+};
+
+const removeJobFromServer = async (postId: string) => {
+  if (!postId) return;
+  try {
+    await fetch(`/api/publish/jobs/${encodeURIComponent(postId)}`, {
+      method: 'DELETE',
+    });
+  } catch (err) {
+    console.warn('Failed to remove job from server scheduler:', err);
+  }
+};
+
 export const getUserSettings = async (): Promise<UserSettings | null> => {
-  const user = auth.currentUser;
-  if (!user) {
+  let localParsed: Partial<UserSettings> | null = null;
+  try {
     const local = localStorage.getItem(LOCAL_STORAGE_SETTINGS_KEY);
     if (local) {
-      try {
-        return JSON.parse(local);
-      } catch (e) {
-        return null;
-      }
+      localParsed = JSON.parse(local) as Partial<UserSettings>;
     }
-    return null;
+  } catch {
+    localParsed = null;
+  }
+
+  const user = auth.currentUser;
+  if (user) {
+    try {
+      const docSnap = await getDoc(doc(db, 'users', user.uid));
+      if (docSnap.exists()) {
+        const merged = {
+          ...DEFAULT_USER_SETTINGS,
+          ...(localParsed || {}),
+          ...(docSnap.data() as Partial<UserSettings>),
+        };
+        localStorage.setItem(LOCAL_STORAGE_SETTINGS_KEY, JSON.stringify(merged));
+        return merged;
+      }
+    } catch (err) {
+      console.warn('Firestore getUserSettings fallback to local:', err);
+    }
+  }
+
+  if (localParsed) {
+    return { ...DEFAULT_USER_SETTINGS, ...localParsed };
   }
 
   try {
-    const docSnap = await getDocs(query(collection(db, 'users'), where('__name__', '==', user.uid)));
-    if (!docSnap.empty) {
-      return docSnap.docs[0].data() as UserSettings;
+    const res = await fetch('/api/publish/settings');
+    if (res.ok) {
+      const data = await res.json();
+      if (data?.settings) {
+        const merged = { ...DEFAULT_USER_SETTINGS, ...data.settings } as UserSettings;
+        localStorage.setItem(LOCAL_STORAGE_SETTINGS_KEY, JSON.stringify(merged));
+        return merged;
+      }
     }
-  } catch (err) {
-    console.warn('Firestore getUserSettings fallback to local:', err);
+  } catch {
+    // Offline fallback
   }
 
-  const local = localStorage.getItem(LOCAL_STORAGE_SETTINGS_KEY);
-  return local ? JSON.parse(local) : null;
+  return null;
 };
 
-export const saveUserSettings = async (settings: UserSettings) => {
-  localStorage.setItem(LOCAL_STORAGE_SETTINGS_KEY, JSON.stringify(settings));
+export const saveUserSettings = async (settings: Partial<UserSettings>) => {
+  const existing = (await getUserSettings()) || DEFAULT_USER_SETTINGS;
+  const merged: UserSettings = {
+    ...DEFAULT_USER_SETTINGS,
+    ...existing,
+    ...settings,
+  };
+
+  localStorage.setItem(LOCAL_STORAGE_SETTINGS_KEY, JSON.stringify(merged));
+  window.dispatchEvent(new Event('brandpilot_settings_updated'));
+
+  try {
+    await fetch('/api/publish/settings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(merged),
+    });
+  } catch (err) {
+    console.warn('Server saveUserSettings sync skipped:', err);
+  }
+
   const user = auth.currentUser;
   if (user) {
     try {
       const userRef = doc(db, 'users', user.uid);
-      await setDoc(userRef, settings, { merge: true });
+      await setDoc(userRef, merged, { merge: true });
     } catch (err) {
       console.warn('Firestore saveUserSettings failed:', err);
     }
   }
+
+  return merged;
 };
 
 export const savePost = async (post: Omit<Post, 'id' | 'authorUID' | 'createdAt'> & { id?: string; scheduledDate?: Date | null }) => {
   const user = auth.currentUser;
-  const newPostId = post.id || 'post_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36);
+  const localPosts = getLocalPosts();
+  const existingLocal = post.id ? localPosts.find((p) => p.id === post.id) : undefined;
+
+  const newPostId =
+    post.id ||
+    (user ? doc(collection(db, 'posts')).id : 'post_' + Math.random().toString(36).substring(2, 9) + Date.now().toString(36));
+
   const newPost: Post = {
+    ...existingLocal,
     ...post,
     id: newPostId,
-    authorUID: user ? user.uid : 'local_user',
-    createdAt: new Date(),
-    scheduledDate: post.scheduledDate || null,
+    authorUID: user ? user.uid : existingLocal?.authorUID || 'local_user',
+    createdAt: existingLocal?.createdAt ? new Date(existingLocal.createdAt) : new Date(),
+    scheduledDate: post.scheduledDate !== undefined ? post.scheduledDate : existingLocal?.scheduledDate || null,
   };
 
-  // Always save to local store
-  const localPosts = getLocalPosts();
   const existingIdx = localPosts.findIndex((p) => p.id === newPostId);
   if (existingIdx >= 0) {
     localPosts[existingIdx] = newPost;
@@ -325,31 +423,45 @@ export const savePost = async (post: Omit<Post, 'id' | 'authorUID' | 'createdAt'
 
   if (user) {
     try {
-      const postData: Record<string, unknown> = {
-        title: post.title,
-        content: post.content,
-        platform: post.platform,
-        status: post.status,
-        authorUID: user.uid,
-        createdAt: Timestamp.now(),
-        scheduledDate: post.scheduledDate ? Timestamp.fromDate(post.scheduledDate) : null,
-      };
-      if (post.firstComment !== undefined) postData.firstComment = post.firstComment;
-      if (post.autoFirstComment !== undefined) postData.autoFirstComment = post.autoFirstComment;
-      if (post.profileName) postData.profileName = post.profileName;
-      if (post.profileHeadline) postData.profileHeadline = post.profileHeadline;
-      if (post.profileAvatar) postData.profileAvatar = post.profileAvatar;
-      if (post.profileHandle) postData.profileHandle = post.profileHandle;
-      if (post.tags) postData.tags = post.tags;
-      if (post.mediaType) postData.mediaType = post.mediaType;
+      const postRef = doc(db, 'posts', newPostId);
+      const safeTitle = (newPost.title || 'Scheduled Post').slice(0, 200);
+      const safeContent = (newPost.content || '').slice(0, 5000);
+      const safeTags = Array.isArray(newPost.tags)
+        ? newPost.tags.map((t) => String(t)).filter(Boolean).slice(0, 10)
+        : undefined;
 
-      const docRef = await addDoc(collection(db, 'posts'), postData);
-      newPost.id = docRef.id;
+      const mutableData: Record<string, unknown> = {
+        title: safeTitle,
+        content: safeContent,
+        platform: newPost.platform,
+        status: newPost.status,
+        scheduledDate: newPost.scheduledDate ? Timestamp.fromDate(new Date(newPost.scheduledDate)) : null,
+      };
+      if (newPost.firstComment !== undefined) mutableData.firstComment = newPost.firstComment;
+      if (newPost.autoFirstComment !== undefined) mutableData.autoFirstComment = newPost.autoFirstComment;
+      if (newPost.profileName) mutableData.profileName = newPost.profileName;
+      if (newPost.profileHeadline) mutableData.profileHeadline = newPost.profileHeadline;
+      if (newPost.profileAvatar) mutableData.profileAvatar = newPost.profileAvatar;
+      if (newPost.profileHandle) mutableData.profileHandle = newPost.profileHandle;
+      if (safeTags) mutableData.tags = safeTags;
+      if (newPost.mediaType) mutableData.mediaType = newPost.mediaType;
+
+      const snap = await getDoc(postRef);
+      if (snap.exists()) {
+        await updateDoc(postRef, mutableData);
+      } else {
+        await setDoc(postRef, {
+          ...mutableData,
+          authorUID: user.uid,
+          createdAt: Timestamp.fromDate(newPost.createdAt),
+        });
+      }
     } catch (err) {
       console.warn('Firestore savePost fallback:', err);
     }
   }
 
+  void syncSingleJobToServer(newPost);
   return { id: newPost.id };
 };
 
@@ -372,7 +484,7 @@ export const getApprovedPosts = async (): Promise<Post[]> => {
       createdAt: docSnap.data().createdAt?.toDate ? docSnap.data().createdAt.toDate() : new Date(),
       scheduledDate: docSnap.data().scheduledDate?.toDate ? docSnap.data().scheduledDate.toDate() : null,
     })) as Post[];
-  } catch (e) {
+  } catch {
     return getLocalPosts().filter((p) => p.status === 'approved');
   }
 };
@@ -380,9 +492,11 @@ export const getApprovedPosts = async (): Promise<Post[]> => {
 export const updatePostSchedule = async (postId: string, scheduledDate: Date) => {
   const localPosts = getLocalPosts();
   const idx = localPosts.findIndex((p) => p.id === postId);
+  let updatedPost: Post | null = null;
   if (idx >= 0) {
     localPosts[idx].status = 'scheduled';
     localPosts[idx].scheduledDate = scheduledDate;
+    updatedPost = localPosts[idx];
     saveLocalPosts(localPosts);
   }
 
@@ -398,6 +512,10 @@ export const updatePostSchedule = async (postId: string, scheduledDate: Date) =>
       console.warn('Firestore updatePostSchedule error:', err);
     }
   }
+
+  if (updatedPost) {
+    void syncSingleJobToServer(updatedPost);
+  }
 };
 
 export const updatePostStatus = async (
@@ -407,11 +525,16 @@ export const updatePostStatus = async (
 ) => {
   const localPosts = getLocalPosts();
   const idx = localPosts.findIndex((p) => p.id === postId);
+  let updatedPost: Post | null = null;
   if (idx >= 0) {
     localPosts[idx].status = status;
+    if (status === 'draft') {
+      localPosts[idx].scheduledDate = null;
+    }
     if (additionalFields) {
       Object.assign(localPosts[idx], additionalFields);
     }
+    updatedPost = localPosts[idx];
     saveLocalPosts(localPosts);
   }
 
@@ -420,18 +543,36 @@ export const updatePostStatus = async (
     try {
       const postRef = doc(db, 'posts', postId);
       const updateData: Record<string, unknown> = { status };
+      if (status === 'draft') {
+        updateData.scheduledDate = null;
+      }
       if (additionalFields) {
+        if (additionalFields.scheduledDate !== undefined) {
+          updateData.scheduledDate = additionalFields.scheduledDate
+            ? Timestamp.fromDate(new Date(additionalFields.scheduledDate))
+            : null;
+        }
         if (additionalFields.publishedAt) {
           updateData.publishedAt = Timestamp.fromDate(new Date(additionalFields.publishedAt));
         }
-        if (additionalFields.publishedUrl) updateData.publishedUrl = additionalFields.publishedUrl;
-        if (additionalFields.platformPostId) updateData.platformPostId = additionalFields.platformPostId;
+        if (additionalFields.publishedUrl !== undefined) updateData.publishedUrl = additionalFields.publishedUrl;
+        if (additionalFields.platformPostId !== undefined) updateData.platformPostId = additionalFields.platformPostId;
         if (additionalFields.errorMessage !== undefined) updateData.errorMessage = additionalFields.errorMessage;
+        if (additionalFields.firstComment !== undefined) updateData.firstComment = additionalFields.firstComment;
+        if (additionalFields.autoFirstComment !== undefined) updateData.autoFirstComment = additionalFields.autoFirstComment;
+        if (additionalFields.title !== undefined) updateData.title = additionalFields.title.slice(0, 200);
+        if (additionalFields.content !== undefined) updateData.content = additionalFields.content.slice(0, 5000);
       }
       await updateDoc(postRef, updateData);
     } catch (err) {
       console.warn('Firestore updatePostStatus error:', err);
     }
+  }
+
+  if (updatedPost) {
+    void syncSingleJobToServer(updatedPost);
+  } else if (status === 'draft' || status === 'approved') {
+    void removeJobFromServer(postId);
   }
 };
 
@@ -448,6 +589,8 @@ export const deletePost = async (postId: string) => {
       console.warn('Firestore deletePost error:', err);
     }
   }
+
+  void removeJobFromServer(postId);
 };
 
 export const subscribeToPosts = (
@@ -739,19 +882,152 @@ export const publishPostNow = async (post: Post): Promise<PublishExecutionResult
   }
 };
 
-export const syncScheduledPostsToServer = async (posts?: Post[]) => {
+export const syncScheduledPostsToServer = async (posts?: Post[], replaceQueue = false) => {
   try {
     const list = posts || getLocalPosts().filter((p) => p.status === 'scheduled');
     const response = await fetch('/api/publish/sync-posts', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ posts: list }),
+      body: JSON.stringify({ posts: list, replaceQueue }),
     });
     return await response.json();
   } catch (error) {
     console.warn('Failed to sync scheduled posts with server scheduler:', error);
     return { success: false };
   }
+};
+
+let realtimeSyncInitialized = false;
+let realtimeSyncCleanup: (() => void) | null = null;
+
+export const initRealtimePublishingSync = (): (() => void) => {
+  if (typeof window === 'undefined') return () => {};
+  if (realtimeSyncInitialized && realtimeSyncCleanup) {
+    return realtimeSyncCleanup;
+  }
+  realtimeSyncInitialized = true;
+
+  const applyServerOutcome = async (payload: {
+    id?: string;
+    status?: 'publishing' | 'published' | 'failed';
+    publishedAt?: string;
+    publishedUrl?: string;
+    platformPostId?: string;
+    errorMessage?: string;
+  }) => {
+    if (!payload?.id || !payload?.status) return;
+    const localPosts = getLocalPosts();
+    const idx = localPosts.findIndex((p) => p.id === payload.id);
+    if (idx < 0) return;
+
+    const current = localPosts[idx];
+    if (
+      current.status === payload.status &&
+      current.publishedUrl === payload.publishedUrl &&
+      current.errorMessage === payload.errorMessage
+    ) {
+      return;
+    }
+
+    await updatePostStatus(payload.id, payload.status, {
+      publishedAt: payload.publishedAt ? new Date(payload.publishedAt) : current.publishedAt,
+      publishedUrl: payload.publishedUrl ?? current.publishedUrl,
+      platformPostId: payload.platformPostId ?? current.platformPostId,
+      errorMessage: payload.errorMessage,
+    });
+  };
+
+  const reconcileWithServer = async () => {
+    try {
+      const res = await fetch('/api/publish/jobs');
+      if (res.ok) {
+        const snapshot = (await res.json()) as {
+          dispatchedOutcomes?: Record<
+            string,
+            {
+              status: 'published' | 'failed';
+              publishedAt?: string;
+              publishedUrl?: string;
+              platformPostId?: string;
+              errorMessage?: string;
+            }
+          >;
+        };
+        if (snapshot?.dispatchedOutcomes) {
+          for (const [postId, outcome] of Object.entries(snapshot.dispatchedOutcomes)) {
+            await applyServerOutcome({
+              id: postId,
+              status: outcome.status,
+              publishedAt: outcome.publishedAt,
+              publishedUrl: outcome.publishedUrl,
+              platformPostId: outcome.platformPostId,
+              errorMessage: outcome.errorMessage,
+            });
+          }
+        }
+      }
+      const scheduledOnly = getLocalPosts().filter((p) => p.status === 'scheduled');
+      await syncScheduledPostsToServer(scheduledOnly, true);
+    } catch {
+      // Ignore transient startup network errors
+    }
+  };
+
+  void reconcileWithServer();
+
+  let source: EventSource | null = null;
+  let closed = false;
+  let retryTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const connectSse = () => {
+    if (closed || typeof EventSource === 'undefined') return;
+    source = new EventSource('/api/events/stream');
+    source.onmessage = (evt) => {
+      try {
+        const parsed = JSON.parse(evt.data) as {
+          type?: string;
+          payload?: Record<string, unknown>;
+        };
+        if (parsed.type === 'post_status_updated' && parsed.payload) {
+          void applyServerOutcome(parsed.payload as {
+            id?: string;
+            status?: 'publishing' | 'published' | 'failed';
+            publishedAt?: string;
+            publishedUrl?: string;
+            platformPostId?: string;
+            errorMessage?: string;
+          });
+        } else if (parsed.type === 'settings_updated' && parsed.payload) {
+          try {
+            localStorage.setItem(LOCAL_STORAGE_SETTINGS_KEY, JSON.stringify(parsed.payload));
+            window.dispatchEvent(new Event('brandpilot_settings_updated'));
+          } catch {
+            // Ignore
+          }
+        }
+      } catch {
+        // Ignore heartbeat/non-JSON frames
+      }
+    };
+    source.onerror = () => {
+      source?.close();
+      if (!closed) {
+        retryTimer = setTimeout(connectSse, 3500);
+      }
+    };
+  };
+
+  connectSse();
+
+  realtimeSyncCleanup = () => {
+    closed = true;
+    if (retryTimer) clearTimeout(retryTimer);
+    source?.close();
+    realtimeSyncInitialized = false;
+    realtimeSyncCleanup = null;
+  };
+
+  return realtimeSyncCleanup;
 };
 
 export const triggerSchedulerRun = async () => {
@@ -1024,6 +1300,11 @@ export const setDemoContentEnabled = (enabled: boolean): boolean => {
   localStorage.setItem(LOCAL_STORAGE_EVERGREEN_KEY, JSON.stringify(nextEvergreen));
   window.dispatchEvent(new Event('brandpilot_evergreen_updated'));
   window.dispatchEvent(new Event('brandpilot_demo_content_updated'));
+
+  void syncScheduledPostsToServer(
+    nextPosts.filter((p) => p.status === 'scheduled'),
+    true
+  );
 
   return enabled;
 };

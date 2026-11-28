@@ -41,6 +41,8 @@ import {
   deleteEvergreenItem,
   toggleEvergreenItemStatus,
   recycleEvergreenItemNow,
+  getUserSettings,
+  saveUserSettings,
   Post,
 } from "@/services/firebaseService";
 import { remixEvergreenPost, EvergreenRemixResult } from "@/services/geminiService";
@@ -115,9 +117,21 @@ export const EvergreenRecycle: React.FC = () => {
 
   useEffect(() => {
     loadQueue();
+    const loadToggle = async () => {
+      const settings = await getUserSettings().catch(() => null);
+      if (settings && settings.evergreenAutoQueue !== undefined) {
+        setAutoQueueEnabled(settings.evergreenAutoQueue);
+      }
+    };
+    void loadToggle();
     const handleUpdate = () => loadQueue();
+    const handleSettingsUpdate = () => void loadToggle();
     window.addEventListener("brandpilot_evergreen_updated", handleUpdate);
-    return () => window.removeEventListener("brandpilot_evergreen_updated", handleUpdate);
+    window.addEventListener("brandpilot_settings_updated", handleSettingsUpdate);
+    return () => {
+      window.removeEventListener("brandpilot_evergreen_updated", handleUpdate);
+      window.removeEventListener("brandpilot_settings_updated", handleSettingsUpdate);
+    };
   }, []);
 
   // Filtered items
@@ -302,11 +316,13 @@ export const EvergreenRecycle: React.FC = () => {
             <button
               type="button"
               onClick={() => {
-                setAutoQueueEnabled(!autoQueueEnabled);
+                const next = !autoQueueEnabled;
+                setAutoQueueEnabled(next);
+                void saveUserSettings({ evergreenAutoQueue: next });
                 toast.info(
-                  autoQueueEnabled
-                    ? "Evergreen auto-queue paused."
-                    : "Evergreen auto-queue activated! Automated cycles scheduled."
+                  next
+                    ? "Evergreen auto-queue activated! Automated cycles scheduled."
+                    : "Evergreen auto-queue paused."
                 );
               }}
               className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${

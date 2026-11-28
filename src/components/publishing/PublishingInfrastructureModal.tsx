@@ -39,7 +39,11 @@ interface EngineLog {
   status: "success" | "simulated" | "failed";
   timestamp: string;
   error?: string;
+  errorMessage?: string;
   isSimulated?: boolean;
+  hasFirstComment?: boolean;
+  firstCommentStatus?: string;
+  publishedUrl?: string;
 }
 
 interface EngineStatus {
@@ -55,7 +59,7 @@ interface EngineStatus {
 
 const PLATFORMS_CONFIG = [
   { id: "linkedin", name: "LinkedIn", color: "#0a66c2", badge: "in", authField: "Author URN", authPlaceholder: "urn:li:person:XXXXX", hint: "Member URN or Organization URN" },
-  { id: "twitter", name: "X (Twitter)", color: "#000000", badge: "𝕏", authField: "Account Handle / ID", authPlaceholder: "@yourbrand", hint: "Your X account handle or user ID" },
+  { id: "x", name: "X (Twitter)", color: "#000000", badge: "𝕏", authField: "Account Handle / ID", authPlaceholder: "@yourbrand", hint: "Your X account handle or user ID" },
   { id: "instagram", name: "Instagram", color: "#e1306c", badge: "IG", authField: "IG Business Account ID", authPlaceholder: "17841400000000000", hint: "Connected Instagram Business account ID" },
   { id: "youtube", name: "YouTube", color: "#ff0000", badge: "YT", authField: "YouTube Channel ID", authPlaceholder: "UCxxxxxxxxxxxx", hint: "Channel ID or handle" },
   { id: "pinterest", name: "Pinterest", color: "#e60023", badge: "Pin", authField: "Board ID / Username", authPlaceholder: "board_123456", hint: "Target Board ID or username" },

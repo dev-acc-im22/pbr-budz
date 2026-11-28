@@ -3,10 +3,13 @@ export interface PublishPayload {
   title: string;
   content: string;
   platform: 'linkedin' | 'youtube' | 'instagram' | 'x' | 'pinterest' | 'reddit' | string;
+  status?: 'draft' | 'approved' | 'scheduled' | 'publishing' | 'published' | 'failed';
   scheduledDate?: string | Date | null;
   authorUID?: string;
   firstComment?: string;
   autoFirstComment?: boolean;
+  firstCommentDelay?: string;
+  tweets?: string[];
   profileName?: string;
   profileHandle?: string;
   profileHeadline?: string;

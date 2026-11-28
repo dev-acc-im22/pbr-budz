@@ -899,13 +899,15 @@ export const SchedulePage: React.FC = () => {
 
       for (const item of queuedPayloads) {
         const channelInfo = channels.find((c) => c.id === item.platform);
-        const postToSave: Omit<Post, "id" | "authorUID" | "createdAt"> = {
+        const postToSave: Omit<Post, "id" | "authorUID" | "createdAt"> & { id?: string } = {
+          id: item.isNative && !isCustomMode && selectedPost?.id ? selectedPost.id : undefined,
           title: item.title,
           content: item.content,
           platform: item.platform,
           status: publishImmediately ? "publishing" : "scheduled",
           scheduledDate: publishImmediately ? null : targetScheduledDate,
           publishedAt: null,
+          tweets: item.tweets,
           tags: [
             ...(selectedPost?.tags || ["BrandPilot", "Scheduled"]),
             item.formatLabel,
@@ -924,7 +926,7 @@ export const SchedulePage: React.FC = () => {
           const execResult = await publishPostNow({
             ...postToSave,
             id: saved.id,
-            authorUID: "current",
+            authorUID: selectedPost?.authorUID || "current",
             createdAt: new Date(),
           });
           if (execResult.success) {

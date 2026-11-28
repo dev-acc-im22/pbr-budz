@@ -30,7 +30,7 @@ import {
   disconnectChannel,
   subscribeToConnectedChannels,
 } from "@/services/socialChannelsService";
-import { disconnectPlatformAccount } from "@/services/firebaseService";
+import { disconnectPlatformAccount, getUserSettings, saveUserSettings } from "@/services/firebaseService";
 import {
   LinkedInIcon,
   XIcon,
@@ -77,14 +77,37 @@ const Settings = () => {
   // Connected Channels State (synced with real per-user channel authentication)
   const [channels, setChannels] = useState<ConnectedChannel[]>(defaultChannels);
 
+  // Preferences State
+  const [smartScheduling, setSmartScheduling] = useState(true);
+  const [emailDigest, setEmailDigest] = useState(true);
+
+  useEffect(() => {
+    if (user?.name) setName(user.name);
+    if (user?.email) setEmail(user.email);
+  }, [user?.name, user?.email]);
+
+  useEffect(() => {
+    const loadSettings = async () => {
+      const saved = await getUserSettings().catch(() => null);
+      if (saved) {
+        if (saved.timezone) setTimezone(saved.timezone);
+        if (saved.bio !== undefined) setBio(saved.bio);
+        if (saved.smartScheduling !== undefined) setSmartScheduling(saved.smartScheduling);
+        if (saved.emailDigest !== undefined) setEmailDigest(saved.emailDigest);
+      }
+    };
+    void loadSettings();
+    const handleSync = () => {
+      void loadSettings();
+    };
+    window.addEventListener("brandpilot_settings_updated", handleSync);
+    return () => window.removeEventListener("brandpilot_settings_updated", handleSync);
+  }, []);
+
   useEffect(() => {
     const unsub = subscribeToConnectedChannels(setChannels);
     return () => unsub();
   }, []);
-
-  // Preferences State
-  const [smartScheduling, setSmartScheduling] = useState(true);
-  const [emailDigest, setEmailDigest] = useState(true);
 
   if (!isAuthenticated) {
     return null;
@@ -113,9 +136,10 @@ const Settings = () => {
     }
   };
 
-  const handleSaveProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = async (e: React.FormEvent) => {
     e.preventDefault();
     login({ name, email });
+    await saveUserSettings({ timezone, bio, smartScheduling, emailDigest });
     toast.success("Account settings updated successfully!");
   };
 
@@ -480,7 +504,12 @@ const Settings = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setSmartScheduling(!smartScheduling)}
+                onClick={() => {
+                  const next = !smartScheduling;
+                  setSmartScheduling(next);
+                  void saveUserSettings({ smartScheduling: next });
+                  toast.success(next ? "Smart Slot Timing enabled" : "Smart Slot Timing disabled");
+                }}
                 className={`w-12 h-7 rounded-full transition-colors relative shrink-0 ${
                   smartScheduling ? "bg-indigo-600" : "bg-zinc-800"
                 }`}
@@ -502,7 +531,12 @@ const Settings = () => {
               </div>
               <button
                 type="button"
-                onClick={() => setEmailDigest(!emailDigest)}
+                onClick={() => {
+                  const next = !emailDigest;
+                  setEmailDigest(next);
+                  void saveUserSettings({ emailDigest: next });
+                  toast.success(next ? "Weekly Performance Digest enabled" : "Weekly Performance Digest muted");
+                }}
                 className={`w-12 h-7 rounded-full transition-colors relative shrink-0 ${
                   emailDigest ? "bg-indigo-600" : "bg-zinc-800"
                 }`}

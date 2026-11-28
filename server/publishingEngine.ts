@@ -1,3 +1,6 @@
+import fs from "fs";
+import path from "path";
+import { EventEmitter } from "events";
 import { getPublisher, PlatformCredentials, PublishPayload, PublishResult, PublishingLogEntry } from "./publishers/index";
 import { getDb } from "../src/services/publishingService";
 
@@ -14,10 +17,81 @@ export interface VerifiedAccountInfo {
   verifiedAt: string;
 }
 
+export interface QueueSlot {
+  id: string;
+  time: string;
+  label: string;
+  days: number[];
+}
+
+export interface DispatchedOutcome {
+  status: "published" | "failed";
+  publishedAt?: string;
+  publishedUrl?: string;
+  platformPostId?: string;
+  errorMessage?: string;
+  platform: string;
+  updatedAt: string;
+}
+
+export interface ServerUserSettings {
+  timezone: string;
+  bio: string;
+  smartScheduling: boolean;
+  emailDigest: boolean;
+  evergreenAutoQueue: boolean;
+  timeSlots?: Array<{ time: string; hours: number; days: boolean[] }>;
+}
+
+interface PersistedPublishingStore {
+  queue: PublishPayload[];
+  dispatchLogs: PublishingLogEntry[];
+  verifiedAccounts: Record<string, VerifiedAccountInfo>;
+  credentials: Record<string, PlatformCredentials>;
+  queueSlots: QueueSlot[];
+  dispatchedOutcomes: Record<string, DispatchedOutcome>;
+  totalDispatched: number;
+  totalFailed: number;
+  userSettings: ServerUserSettings;
+}
+
+const DEFAULT_QUEUE_SLOTS: QueueSlot[] = [
+  { id: "slot_morning", time: "09:00", label: "Morning Peak", days: [1, 2, 3, 4, 5] },
+  { id: "slot_midday", time: "13:30", label: "Midday Buzz", days: [1, 2, 3, 4, 5] },
+  { id: "slot_evening", time: "18:00", label: "Evening Catchup", days: [0, 1, 2, 3, 4, 5, 6] },
+];
+
+const DEFAULT_USER_SETTINGS: ServerUserSettings = {
+  timezone: "America/Los_Angeles (Pacific Time - GMT-7)",
+  bio: "Head of Growth @ BrandPilot. Scaling multi-channel presence across 6 networks.",
+  smartScheduling: true,
+  emailDigest: true,
+  evergreenAutoQueue: true,
+  timeSlots: [
+    { time: "08:15 AM", hours: 8, days: [true, true, true, true, true, false, false] },
+    { time: "12:15 PM", hours: 12, days: [true, true, true, true, true, false, false] },
+    { time: "05:15 PM", hours: 17, days: [true, true, true, true, true, true, true] },
+  ],
+};
+
+export const normalizePlatformKey = (platform = "linkedin"): string => {
+  const lower = String(platform || "linkedin").toLowerCase().trim();
+  if (lower === "twitter") return "x";
+  return lower;
+};
+
 class PublishingEngine {
+  public events = new EventEmitter();
+
+  private readonly dataDir = path.join(process.cwd(), ".brandpilot-data");
+  private readonly storePath = path.join(process.cwd(), ".brandpilot-data", "publishing-store.json");
+
   private inMemoryQueue: Map<string, PublishPayload> = new Map();
   private dispatchLogs: PublishingLogEntry[] = [];
   private verifiedAccounts: Record<string, VerifiedAccountInfo> = {};
+  private queueSlots: QueueSlot[] = [...DEFAULT_QUEUE_SLOTS];
+  private dispatchedOutcomes: Record<string, DispatchedOutcome> = {};
+  private userSettings: ServerUserSettings = { ...DEFAULT_USER_SETTINGS };
   private credentials: Record<string, PlatformCredentials> = {
     linkedin: {
       accessToken: process.env.LINKEDIN_ACCESS_TOKEN || "",
@@ -56,7 +130,90 @@ class PublishingEngine {
   private totalFailed = 0;
 
   constructor() {
+    this.events.setMaxListeners(100);
+    this.loadStore();
     console.log("[PublishingEngine] Initialized for multi-platform scheduling (LinkedIn, X, Instagram, YouTube, Pinterest, Reddit)");
+  }
+
+  private emitUpdate(type: string, payload: unknown) {
+    this.events.emit("update", {
+      type,
+      timestamp: new Date().toISOString(),
+      payload,
+    });
+  }
+
+  private loadStore() {
+    try {
+      if (!fs.existsSync(this.storePath)) return;
+      const raw = fs.readFileSync(this.storePath, "utf8");
+      if (!raw.trim()) return;
+      const parsed = JSON.parse(raw) as Partial<PersistedPublishingStore>;
+
+      if (Array.isArray(parsed.queue)) {
+        this.inMemoryQueue = new Map();
+        for (const post of parsed.queue) {
+          if (post && post.id) {
+            this.inMemoryQueue.set(post.id, post);
+          }
+        }
+      }
+      if (Array.isArray(parsed.dispatchLogs)) {
+        this.dispatchLogs = parsed.dispatchLogs.slice(0, 50);
+      }
+      if (parsed.verifiedAccounts && typeof parsed.verifiedAccounts === "object") {
+        this.verifiedAccounts = parsed.verifiedAccounts;
+      }
+      if (parsed.credentials && typeof parsed.credentials === "object") {
+        for (const [plat, creds] of Object.entries(parsed.credentials)) {
+          const normalized = normalizePlatformKey(plat);
+          this.credentials[normalized] = {
+            ...this.credentials[normalized],
+            ...creds,
+          };
+        }
+      }
+      if (Array.isArray(parsed.queueSlots) && parsed.queueSlots.length > 0) {
+        this.queueSlots = parsed.queueSlots;
+      }
+      if (parsed.dispatchedOutcomes && typeof parsed.dispatchedOutcomes === "object") {
+        this.dispatchedOutcomes = parsed.dispatchedOutcomes;
+      }
+      if (typeof parsed.totalDispatched === "number") {
+        this.totalDispatched = parsed.totalDispatched;
+      }
+      if (typeof parsed.totalFailed === "number") {
+        this.totalFailed = parsed.totalFailed;
+      }
+      if (parsed.userSettings && typeof parsed.userSettings === "object") {
+        this.userSettings = {
+          ...DEFAULT_USER_SETTINGS,
+          ...parsed.userSettings,
+        };
+      }
+    } catch (err) {
+      console.warn("[PublishingEngine] Failed to load persisted publishing store:", err);
+    }
+  }
+
+  private persistStore() {
+    try {
+      fs.mkdirSync(this.dataDir, { recursive: true });
+      const payload: PersistedPublishingStore = {
+        queue: Array.from(this.inMemoryQueue.values()),
+        dispatchLogs: this.dispatchLogs.slice(0, 50),
+        verifiedAccounts: this.verifiedAccounts,
+        credentials: this.credentials,
+        queueSlots: this.queueSlots,
+        dispatchedOutcomes: this.dispatchedOutcomes,
+        totalDispatched: this.totalDispatched,
+        totalFailed: this.totalFailed,
+        userSettings: this.userSettings,
+      };
+      fs.writeFileSync(this.storePath, JSON.stringify(payload, null, 2), "utf8");
+    } catch (err) {
+      console.warn("[PublishingEngine] Failed to persist publishing store:", err);
+    }
   }
 
   public getCredentials(platform = "linkedin"): {
@@ -66,7 +223,8 @@ class PublishingEngine {
     maskedToken: string;
     verifiedAccount: VerifiedAccountInfo | null;
   } {
-    const creds = this.credentials[platform] || {};
+    const key = normalizePlatformKey(platform);
+    const creds = this.credentials[key] || {};
     const token = creds.accessToken || "";
     const maskedToken = token ? `${token.substring(0, 6)}...${token.substring(token.length - 4)}` : "";
     return {
@@ -74,54 +232,225 @@ class PublishingEngine {
       authorUrn: creds.authorUrn || "",
       isSandboxMode: creds.isSandboxMode ?? true,
       maskedToken,
-      verifiedAccount: this.verifiedAccounts[platform] || null,
+      verifiedAccount: this.verifiedAccounts[key] || null,
     };
   }
 
   public setCredentials(platform = "linkedin", newCreds: Partial<PlatformCredentials>) {
-    if (!this.credentials[platform]) {
-      this.credentials[platform] = {};
+    const key = normalizePlatformKey(platform);
+    if (!this.credentials[key]) {
+      this.credentials[key] = {};
     }
     if (newCreds.accessToken !== undefined) {
-      this.credentials[platform].accessToken = newCreds.accessToken;
+      this.credentials[key].accessToken = newCreds.accessToken;
     }
     if (newCreds.authorUrn !== undefined) {
-      this.credentials[platform].authorUrn = newCreds.authorUrn;
+      this.credentials[key].authorUrn = newCreds.authorUrn;
     }
     if (newCreds.isSandboxMode !== undefined) {
-      this.credentials[platform].isSandboxMode = newCreds.isSandboxMode;
+      this.credentials[key].isSandboxMode = newCreds.isSandboxMode;
     }
-    return this.getCredentials(platform);
+    this.persistStore();
+    return this.getCredentials(key);
   }
 
   public setVerifiedAccount(platform: string, account: VerifiedAccountInfo) {
-    this.verifiedAccounts[platform] = account;
-    return this.verifiedAccounts[platform];
+    const key = normalizePlatformKey(platform);
+    this.verifiedAccounts[key] = account;
+    this.persistStore();
+    return this.verifiedAccounts[key];
   }
 
   public clearCredentials(platform = "linkedin") {
-    this.credentials[platform] = {
+    const key = normalizePlatformKey(platform);
+    this.credentials[key] = {
       accessToken: "",
       authorUrn: "",
       isSandboxMode: true,
     };
-    delete this.verifiedAccounts[platform];
-    return this.getCredentials(platform);
+    delete this.verifiedAccounts[key];
+    this.persistStore();
+    return this.getCredentials(key);
   }
 
-  public syncPosts(posts: PublishPayload[]) {
-    for (const post of posts) {
-      if (post.id) {
-        this.inMemoryQueue.set(post.id, post);
+  public getQueueSlots(): QueueSlot[] {
+    return this.queueSlots;
+  }
+
+  public setQueueSlots(slots: QueueSlot[]): QueueSlot[] {
+    if (Array.isArray(slots)) {
+      this.queueSlots = slots;
+      this.persistStore();
+      this.emitUpdate("slots_updated", { slots: this.queueSlots });
+    }
+    return this.queueSlots;
+  }
+
+  public getNextAvailableSlot(): { nextSlotTime: string; formatted: string } {
+    const now = new Date();
+    const occupiedTimestamps = Array.from(this.inMemoryQueue.values())
+      .map((p) => (p.scheduledDate ? new Date(p.scheduledDate).getTime() : NaN))
+      .filter((ts) => Number.isFinite(ts));
+
+    const isSlotOccupied = (candidate: Date) => {
+      const targetMs = candidate.getTime();
+      return occupiedTimestamps.some((ts) => Math.abs(ts - targetMs) < 15 * 60 * 1000);
+    };
+
+    const sortedSlots = [...this.queueSlots].sort((a, b) => a.time.localeCompare(b.time));
+    let nextDate: Date | null = null;
+
+    for (let dayOffset = 0; dayOffset <= 30 && !nextDate; dayOffset++) {
+      const checkDate = new Date(now);
+      checkDate.setDate(now.getDate() + dayOffset);
+      const targetDay = checkDate.getDay();
+
+      for (const slot of sortedSlots) {
+        if (!Array.isArray(slot.days) || !slot.days.includes(targetDay)) continue;
+        const [sH, sM] = String(slot.time || "09:00").split(":").map(Number);
+        if (Number.isNaN(sH) || Number.isNaN(sM)) continue;
+
+        const candidate = new Date(checkDate);
+        candidate.setHours(sH, sM, 0, 0);
+
+        if (candidate.getTime() <= now.getTime() + 5 * 60 * 1000) continue;
+        if (isSlotOccupied(candidate)) continue;
+
+        nextDate = candidate;
+        break;
       }
     }
+
+    return {
+      nextSlotTime: nextDate ? nextDate.toISOString() : new Date(Date.now() + 3600000).toISOString(),
+      formatted: nextDate
+        ? nextDate.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+        : "In 1 hour",
+    };
+  }
+
+  public getUserSettings(): ServerUserSettings {
+    return this.userSettings;
+  }
+
+  public setUserSettings(partial: Partial<ServerUserSettings>): ServerUserSettings {
+    this.userSettings = {
+      ...this.userSettings,
+      ...partial,
+    };
+
+    if (Array.isArray(partial.timeSlots)) {
+      this.queueSlots = partial.timeSlots.map((slot, index) => {
+        const hh = String(slot.hours ?? 9).padStart(2, "0");
+        const timeMatch = String(slot.time || "").match(/(\d{1,2}):(\d{2})/);
+        const mins = timeMatch ? timeMatch[2] : "00";
+        const days: number[] = [];
+        if (Array.isArray(slot.days)) {
+          // slot.days is Monday-indexed [Mon..Sun] -> convert to JS getDay() [0..6]
+          slot.days.forEach((enabled, dIdx) => {
+            if (enabled) {
+              days.push(dIdx === 6 ? 0 : dIdx + 1);
+            }
+          });
+        }
+        return {
+          id: `slot_${index}_${hh}${mins}`,
+          time: `${hh}:${mins}`,
+          label: `Peak Slot ${index + 1}`,
+          days: days.length > 0 ? days : [1, 2, 3, 4, 5],
+        };
+      });
+    }
+
+    this.persistStore();
+    this.emitUpdate("settings_updated", this.userSettings);
+    return this.userSettings;
+  }
+
+  public upsertScheduledPost(post: PublishPayload) {
+    if (!post?.id) return { queued: false };
+    const normalized: PublishPayload = {
+      ...post,
+      platform: normalizePlatformKey(post.platform),
+      status: post.status || "scheduled",
+    };
+
+    if (normalized.status !== "scheduled") {
+      this.inMemoryQueue.delete(normalized.id);
+      this.persistStore();
+      this.emitUpdate("queue_updated", { queueDepth: this.inMemoryQueue.size });
+      return { queued: false };
+    }
+
+    // Re-scheduling clears prior outcome if scheduled for a future time
+    const schedTime = normalized.scheduledDate ? new Date(normalized.scheduledDate).getTime() : NaN;
+    if (this.dispatchedOutcomes[normalized.id] && Number.isFinite(schedTime) && schedTime > Date.now() - 5000) {
+      delete this.dispatchedOutcomes[normalized.id];
+    }
+
+    this.inMemoryQueue.set(normalized.id, normalized);
+    this.persistStore();
+    this.emitUpdate("queue_updated", { queueDepth: this.inMemoryQueue.size, postId: normalized.id });
+    return { queued: true, queueDepth: this.inMemoryQueue.size };
+  }
+
+  public removeScheduledPost(postId: string) {
+    const removed = this.inMemoryQueue.delete(postId);
+    if (removed) {
+      this.persistStore();
+      this.emitUpdate("queue_updated", { queueDepth: this.inMemoryQueue.size, removedId: postId });
+    }
+    return { removed, queueDepth: this.inMemoryQueue.size };
+  }
+
+  public syncPosts(posts: PublishPayload[], replaceQueue = false) {
+    if (replaceQueue) {
+      this.inMemoryQueue.clear();
+    }
+
+    for (const post of posts) {
+      if (!post?.id) continue;
+      if (post.status && post.status !== "scheduled") {
+        this.inMemoryQueue.delete(post.id);
+        continue;
+      }
+
+      // Guard against stale client state re-queueing an already-dispatched post
+      const priorOutcome = this.dispatchedOutcomes[post.id];
+      if (priorOutcome) {
+        const schedMs = post.scheduledDate ? new Date(post.scheduledDate).getTime() : 0;
+        const outcomeMs = new Date(priorOutcome.updatedAt).getTime();
+        // Skip stale client re-sync unless user explicitly rescheduled later than outcome time
+        if (!Number.isFinite(schedMs) || schedMs <= outcomeMs) {
+          continue;
+        }
+        delete this.dispatchedOutcomes[post.id];
+      }
+
+      this.inMemoryQueue.set(post.id, {
+        ...post,
+        platform: normalizePlatformKey(post.platform),
+        status: "scheduled",
+      });
+    }
+
+    this.persistStore();
+    this.emitUpdate("queue_updated", { queueDepth: this.inMemoryQueue.size });
     return { syncedCount: this.inMemoryQueue.size };
+  }
+
+  public getJobsSnapshot() {
+    return {
+      queue: Array.from(this.inMemoryQueue.values()),
+      dispatchedOutcomes: this.dispatchedOutcomes,
+      dispatchLogs: this.dispatchLogs.slice(0, 20),
+    };
   }
 
   public getStatus() {
     return {
       active: true,
-      schedulerInterval: "Every 1 minute (cron * * * * *)",
+      schedulerInterval: "Real-time worker (10s tick + cron * * * * *)",
       lastRunTime: this.lastRunTime,
       queueDepth: this.inMemoryQueue.size,
       totalDispatched: this.totalDispatched,
@@ -132,22 +461,36 @@ class PublishingEngine {
   }
 
   public async dispatchPostNow(post: PublishPayload): Promise<PublishResult> {
-    const publisher = getPublisher(post.platform || "linkedin");
+    const normalizedPlatform = normalizePlatformKey(post.platform || "linkedin");
+    const normalizedPost: PublishPayload = {
+      ...post,
+      platform: normalizedPlatform,
+    };
+
+    if (normalizedPost.id) {
+      this.emitUpdate("post_status_updated", {
+        id: normalizedPost.id,
+        status: "publishing",
+        platform: normalizedPlatform,
+      });
+    }
+
+    const publisher = getPublisher(normalizedPlatform);
     const creds = this.credentials[publisher.platformName] || {};
 
-    const result = await publisher.publish(post, creds);
+    const result = await publisher.publish(normalizedPost, creds);
 
     const logEntry: PublishingLogEntry = {
       id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
-      postId: post.id,
-      postTitle: post.title || post.content.substring(0, 40),
-      platform: post.platform || "linkedin",
+      postId: normalizedPost.id,
+      postTitle: normalizedPost.title || normalizedPost.content.substring(0, 40),
+      platform: normalizedPlatform,
       status: result.success ? (result.isSimulated ? "simulated" : "success") : "failed",
       publishedUrl: result.publishedUrl,
       platformPostId: result.platformPostId,
       errorMessage: result.error,
       timestamp: result.timestamp,
-      hasFirstComment: Boolean(post.firstComment),
+      hasFirstComment: Boolean(normalizedPost.firstComment),
       firstCommentStatus: result.commentResult?.success ? "posted" : result.commentResult?.error ? "failed" : "none",
     };
 
@@ -158,14 +501,22 @@ class PublishingEngine {
 
     if (result.success) {
       this.totalDispatched++;
-      // Remove from pending queue if present
-      this.inMemoryQueue.delete(post.id);
+      if (normalizedPost.id) {
+        this.inMemoryQueue.delete(normalizedPost.id);
+        this.dispatchedOutcomes[normalizedPost.id] = {
+          status: "published",
+          publishedAt: result.timestamp,
+          publishedUrl: result.publishedUrl,
+          platformPostId: result.platformPostId,
+          platform: normalizedPlatform,
+          updatedAt: new Date().toISOString(),
+        };
+      }
 
-      // Attempt to update Firestore if available
       try {
         const firestore = getDb();
-        if (firestore && post.id) {
-          await firestore.collection("posts").doc(post.id).update({
+        if (firestore && normalizedPost.id) {
+          await firestore.collection("posts").doc(normalizedPost.id).update({
             status: "published",
             publishedAt: new Date(),
             publishedUrl: result.publishedUrl || null,
@@ -175,12 +526,33 @@ class PublishingEngine {
       } catch (err) {
         console.warn("[PublishingEngine] Firestore status update note:", err);
       }
+
+      if (normalizedPost.id) {
+        this.emitUpdate("post_status_updated", {
+          id: normalizedPost.id,
+          status: "published",
+          publishedAt: result.timestamp,
+          publishedUrl: result.publishedUrl,
+          platformPostId: result.platformPostId,
+          platform: normalizedPlatform,
+        });
+      }
     } else {
       this.totalFailed++;
+      if (normalizedPost.id) {
+        this.inMemoryQueue.delete(normalizedPost.id);
+        this.dispatchedOutcomes[normalizedPost.id] = {
+          status: "failed",
+          errorMessage: result.error || "Publication failed",
+          platform: normalizedPlatform,
+          updatedAt: new Date().toISOString(),
+        };
+      }
+
       try {
         const firestore = getDb();
-        if (firestore && post.id) {
-          await firestore.collection("posts").doc(post.id).update({
+        if (firestore && normalizedPost.id) {
+          await firestore.collection("posts").doc(normalizedPost.id).update({
             status: "failed",
             errorMessage: result.error || "Publication failed",
           });
@@ -188,14 +560,23 @@ class PublishingEngine {
       } catch (err) {
         console.warn("[PublishingEngine] Firestore error update note:", err);
       }
+
+      if (normalizedPost.id) {
+        this.emitUpdate("post_status_updated", {
+          id: normalizedPost.id,
+          status: "failed",
+          errorMessage: result.error || "Publication failed",
+          platform: normalizedPlatform,
+        });
+      }
     }
 
+    this.persistStore();
     return result;
   }
 
   public async processScheduledQueue(): Promise<{ processed: number; success: number; failed: number }> {
     if (this.isProcessing) {
-      console.log("[PublishingEngine] Queue processing already in progress, skipping tick.");
       return { processed: 0, success: 0, failed: 0 };
     }
 
@@ -206,7 +587,6 @@ class PublishingEngine {
     const now = new Date();
 
     try {
-      // 1. Gather due posts from Firestore if configured
       const postsToProcess: PublishPayload[] = [];
 
       try {
@@ -224,7 +604,7 @@ class PublishingEngine {
               id: doc.id,
               title: data.title || "",
               content: data.content || "",
-              platform: data.platform || "linkedin",
+              platform: normalizePlatformKey(data.platform || "linkedin"),
               firstComment: data.firstComment,
               autoFirstComment: data.autoFirstComment,
               profileName: data.profileName,
@@ -233,23 +613,21 @@ class PublishingEngine {
             });
           }
         }
-      } catch (fErr) {
-        // Fallback to in-memory queue
+      } catch {
+        // Fallback to persistent queue
       }
 
-      // 2. Also check in-memory queue
       for (const [id, post] of this.inMemoryQueue.entries()) {
         if (!postsToProcess.some((p) => p.id === id)) {
           if (post.scheduledDate) {
             const schedDate = new Date(post.scheduledDate);
-            if (schedDate <= now) {
+            if (!Number.isNaN(schedDate.getTime()) && schedDate <= now) {
               postsToProcess.push(post);
             }
           }
         }
       }
 
-      // 3. Process each due post
       for (const post of postsToProcess) {
         console.log(`[PublishingEngine] Executing scheduled dispatch for post: ${post.id} (${post.platform})`);
         const result = await this.dispatchPostNow(post);
@@ -260,6 +638,7 @@ class PublishingEngine {
         }
       }
 
+      this.persistStore();
       return {
         processed: postsToProcess.length,
         success: successCount,

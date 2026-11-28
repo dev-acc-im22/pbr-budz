@@ -1,0 +1,170 @@
+{
+  "queue": [],
+  "dispatchLogs": [
+    {
+      "id": "log_1795856040003_fx2f",
+      "postId": "verify_realtime_job_1795856036718",
+      "postTitle": "Real-time Scheduled Post",
+      "platform": "linkedin",
+      "status": "simulated",
+      "publishedUrl": "https://www.linkedin.com/feed/update/urn:li:share:1795856040003",
+      "platformPostId": "urn:li:share:1795856040003",
+      "timestamp": "2026-11-28T08:54:00.003Z",
+      "hasFirstComment": true,
+      "firstCommentStatus": "posted"
+    },
+    {
+      "id": "log_1795856036716_91n2",
+      "postId": "verify_x_thread_1",
+      "postTitle": "Thread Test",
+      "platform": "x",
+      "status": "simulated",
+      "publishedUrl": "https://x.com/creator/status/1795856036715",
+      "platformPostId": "1795856036715",
+      "timestamp": "2026-11-28T08:53:56.715Z",
+      "hasFirstComment": true,
+      "firstCommentStatus": "posted"
+    }
+  ],
+  "verifiedAccounts": {},
+  "credentials": {
+    "linkedin": {
+      "accessToken": "",
+      "authorUrn": "",
+      "isSandboxMode": true
+    },
+    "x": {
+      "accessToken": "",
+      "authorUrn": "",
+      "isSandboxMode": true
+    },
+    "instagram": {
+      "accessToken": "",
+      "authorUrn": "",
+      "isSandboxMode": true
+    },
+    "youtube": {
+      "accessToken": "",
+      "authorUrn": "",
+      "isSandboxMode": true
+    },
+    "pinterest": {
+      "accessToken": "",
+      "authorUrn": "",
+      "isSandboxMode": true
+    },
+    "reddit": {
+      "accessToken": "",
+      "authorUrn": "",
+      "isSandboxMode": true
+    }
+  },
+  "queueSlots": [
+    {
+      "id": "slot_morning",
+      "time": "09:00",
+      "label": "Morning Peak",
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "id": "slot_midday",
+      "time": "13:30",
+      "label": "Midday Buzz",
+      "days": [
+        1,
+        2,
+        3,
+        4,
+        5
+      ]
+    },
+    {
+      "id": "slot_evening",
+      "time": "18:00",
+      "label": "Evening Catchup",
+      "days": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ]
+    }
+  ],
+  "dispatchedOutcomes": {
+    "verify_x_thread_1": {
+      "status": "published",
+      "publishedAt": "2026-11-28T08:53:56.715Z",
+      "publishedUrl": "https://x.com/creator/status/1795856036715",
+      "platformPostId": "1795856036715",
+      "platform": "x",
+      "updatedAt": "2026-11-28T08:53:56.716Z"
+    },
+    "verify_realtime_job_1795856036718": {
+      "status": "published",
+      "publishedAt": "2026-11-28T08:54:00.003Z",
+      "publishedUrl": "https://www.linkedin.com/feed/update/urn:li:share:1795856040003",
+      "platformPostId": "urn:li:share:1795856040003",
+      "platform": "linkedin",
+      "updatedAt": "2026-11-28T08:54:00.003Z"
+    }
+  },
+  "totalDispatched": 2,
+  "totalFailed": 0,
+  "userSettings": {
+    "timezone": "America/New_York (Eastern Time - GMT-4)",
+    "bio": "Real-time test persona",
+    "smartScheduling": true,
+    "emailDigest": false,
+    "evergreenAutoQueue": true,
+    "timeSlots": [
+      {
+        "time": "08:15 AM",
+        "hours": 8,
+        "days": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          false
+        ]
+      },
+      {
+        "time": "12:15 PM",
+        "hours": 12,
+        "days": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          false,
+          false
+        ]
+      },
+      {
+        "time": "05:15 PM",
+        "hours": 17,
+        "days": [
+          true,
+          true,
+          true,
+          true,
+          true,
+          true,
+          true
+        ]
+      }
+    ]
+  }
+}

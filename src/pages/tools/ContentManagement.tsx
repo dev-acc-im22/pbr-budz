@@ -1,26 +1,146 @@
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
 import { FileText, PenTool, ArrowRight, Search, Filter, Plus, Calendar as CalendarIcon, MessageSquare, ThumbsUp, Eye, MoreHorizontal, GripVertical } from "lucide-react";
-import { useState } from "react";
+import { useState, useEffect, useMemo } from "react";
 import NewPostModal from "@/components/NewPostModal";
+import { Post, subscribeToAllPosts, updatePostStatus } from "@/services/firebaseService";
+import { toast } from "sonner";
+
+const IN_REVIEW_IDS_KEY = "brandpilot_in_review_ids";
 
 const ContentManagement = () => {
   const [view, setView] = useState("board"); // board, list
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [posts, setPosts] = useState<Post[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [platformFilter, setPlatformFilter] = useState<string>("all");
+  const [draggedPostId, setDraggedPostId] = useState<string | null>(null);
+  const [inReviewIds, setInReviewIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem(IN_REVIEW_IDS_KEY);
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
 
-  const columns = [
-    { id: "drafts", title: "Drafts", color: "bg-slate-400", count: 8 },
-    { id: "review", title: "In-Review", color: "bg-blue-400", count: 2 },
-    { id: "approved", title: "Approved", color: "bg-green-400", count: 3 },
-    { id: "scheduled", title: "Scheduled", color: "bg-[#5A54F9]", count: 5 },
-  ];
+  useEffect(() => {
+    const unsubscribe = subscribeToAllPosts(setPosts);
+    return () => unsubscribe();
+  }, []);
 
-  const cards = [
-    { id: 1, col: "drafts", time: "10:15 AM", text: "Most companies get employee advocacy backwards...", tags: ["Culture", "B2B"], author: "AM" },
-    { id: 2, col: "drafts", time: "Yesterday", text: "LinkedIn is a platform for professionals, not just...", tags: ["Tips"], author: "AM" },
-    { id: 3, col: "review", time: "Today", text: "I keep seeing B2B teams apply B2C-derived marketing...", tags: ["Marketing", "B2B"], author: "JS" },
-    { id: 4, col: "approved", time: "Tomorrow", text: "AI is changing Customer Success but not in the way...", tags: ["AI", "CS"], author: "AM" },
-  ];
+  const persistInReviewIds = (nextIds: string[]) => {
+    setInReviewIds(nextIds);
+    try {
+      localStorage.setItem(IN_REVIEW_IDS_KEY, JSON.stringify(nextIds));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const getColumnForPost = (post: Post): "drafts" | "review" | "approved" | "scheduled" => {
+    if (post.status === "scheduled" || post.status === "publishing" || post.status === "published") {
+      return "scheduled";
+    }
+    if (post.status === "approved") {
+      return "approved";
+    }
+    if (post.id && inReviewIds.includes(post.id)) {
+      return "review";
+    }
+    return "drafts";
+  };
+
+  const filteredPosts = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return posts.filter((p) => {
+      if (platformFilter !== "all" && p.platform !== platformFilter) return false;
+      if (!q) return true;
+      return (
+        p.title.toLowerCase().includes(q) ||
+        p.content.toLowerCase().includes(q) ||
+        (p.tags || []).some((t) => t.toLowerCase().includes(q))
+      );
+    });
+  }, [posts, searchQuery, platformFilter]);
+
+  const cards = useMemo(() => {
+    return filteredPosts.map((p) => {
+      const col = getColumnForPost(p);
+      const displayTime = p.scheduledDate
+        ? new Date(p.scheduledDate).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+        : p.createdAt
+        ? new Date(p.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })
+        : "Today";
+      const authorInitials = (p.profileName || p.platform || "BP")
+        .split(" ")
+        .map((part) => part[0])
+        .join("")
+        .slice(0, 2)
+        .toUpperCase();
+      return {
+        id: p.id || Math.random().toString(36).slice(2),
+        col,
+        time: displayTime,
+        text: p.content || p.title,
+        tags: (p.tags && p.tags.length > 0 ? p.tags : [p.platform.toUpperCase()]).slice(0, 3),
+        author: authorInitials,
+        viralityScore: p.viralityScore || 88,
+        rawPost: p,
+      };
+    });
+  }, [filteredPosts, inReviewIds]);
+
+  const columns = useMemo(
+    () => [
+      { id: "drafts", title: "Drafts", color: "bg-slate-400", count: cards.filter((c) => c.col === "drafts").length },
+      { id: "review", title: "In-Review", color: "bg-blue-400", count: cards.filter((c) => c.col === "review").length },
+      { id: "approved", title: "Approved", color: "bg-green-400", count: cards.filter((c) => c.col === "approved").length },
+      { id: "scheduled", title: "Scheduled", color: "bg-[#5A54F9]", count: cards.filter((c) => c.col === "scheduled").length },
+    ],
+    [cards]
+  );
+
+  const handleDropToColumn = async (targetCol: string) => {
+    if (!draggedPostId) return;
+    const post = posts.find((p) => p.id === draggedPostId);
+    setDraggedPostId(null);
+    if (!post?.id) return;
+
+    if (targetCol === "review") {
+      if (!inReviewIds.includes(post.id)) {
+        persistInReviewIds([...inReviewIds, post.id]);
+      }
+      if (post.status !== "draft") {
+        await updatePostStatus(post.id, "draft");
+      }
+      toast.success("Moved post to In-Review");
+      return;
+    }
+
+    if (inReviewIds.includes(post.id)) {
+      persistInReviewIds(inReviewIds.filter((id) => id !== post.id));
+    }
+
+    if (targetCol === "drafts") {
+      await updatePostStatus(post.id, "draft");
+      toast.success("Moved post to Drafts");
+    } else if (targetCol === "approved") {
+      await updatePostStatus(post.id, "approved");
+      toast.success("Marked post as Approved");
+    } else if (targetCol === "scheduled") {
+      const nextDate = post.scheduledDate ? new Date(post.scheduledDate) : new Date(Date.now() + 24 * 60 * 60 * 1000);
+      await updatePostStatus(post.id, "scheduled", { scheduledDate: nextDate });
+      toast.success("Post scheduled into queue");
+    }
+  };
+
+  const cycleFilterPlatform = () => {
+    const order = ["all", "linkedin", "x", "instagram", "youtube", "pinterest", "reddit"];
+    const next = order[(order.indexOf(platformFilter) + 1) % order.length];
+    setPlatformFilter(next);
+    toast.info(next === "all" ? "Showing all channels" : `Filtered to ${next.toUpperCase()}`);
+  };
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -44,11 +164,18 @@ const ContentManagement = () => {
               <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
               <input 
                 type="text" 
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search posts..." 
                 className="pl-9 pr-4 py-2 bg-card border border-border/50 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500/50 w-64"
               />
             </div>
-            <button className="p-2 border border-border/50 rounded-lg text-muted-foreground hover:bg-muted transition-colors">
+            <button
+              type="button"
+              onClick={cycleFilterPlatform}
+              title={`Filter by platform (${platformFilter})`}
+              className="p-2 border border-border/50 rounded-lg text-muted-foreground hover:bg-muted transition-colors"
+            >
               <Filter className="w-4 h-4" />
             </button>
             <div className="flex bg-muted/30 p-1 rounded-lg border border-border/50">
@@ -76,9 +203,14 @@ const ContentManagement = () => {
         </div>
 
         {/* Kanban Board */}
-        <div className="bg-card border border-border/50 rounded-xl p-6 flex-1 flex gap-6 overflow-x-auto min-h-[600px]">
+        <div className={`bg-card border border-border/50 rounded-xl p-6 flex-1 flex ${view === 'list' ? 'flex-col' : 'gap-6 overflow-x-auto'} min-h-[600px]`}>
           {columns.map(col => (
-            <div key={col.id} className="flex-1 min-w-[320px] max-w-[350px] bg-muted/20 rounded-xl p-4 flex flex-col border border-border/30">
+            <div
+              key={col.id}
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={() => void handleDropToColumn(col.id)}
+              className={`bg-muted/20 rounded-xl p-4 flex flex-col border border-border/30 ${view === 'list' ? 'w-full mb-4' : 'flex-1 min-w-[320px] max-w-[350px]'}`}
+            >
               
               {/* Column Header */}
               <div className="flex items-center justify-between mb-4 px-1">
@@ -90,7 +222,11 @@ const ContentManagement = () => {
                   <span className="bg-background border border-border/50 px-2 py-0.5 rounded-full text-xs font-bold text-muted-foreground">
                     {col.count}
                   </span>
-                  <button className="text-muted-foreground hover:text-foreground p-1 rounded hover:bg-muted transition-colors">
+                  <button
+                    type="button"
+                    onClick={() => setIsModalOpen(true)}
+                    className="text-muted-foreground hover:text-foreground p-1 rounded hover:bg-muted transition-colors"
+                  >
                     <MoreHorizontal className="w-4 h-4" />
                   </button>
                 </div>
@@ -100,7 +236,10 @@ const ContentManagement = () => {
               <div className="space-y-3 overflow-y-auto flex-1 pr-2 custom-scrollbar">
                 {cards.filter(c => c.col === col.id).map((post) => (
                   <div 
-                    key={post.id} 
+                    key={post.id}
+                    draggable
+                    onDragStart={() => setDraggedPostId(post.id)}
+                    onDragEnd={() => setDraggedPostId(null)}
                     className="bg-background border border-border/50 rounded-xl p-4 shadow-sm cursor-grab hover:border-emerald-500/50 hover:shadow-md transition-all group relative"
                   >
                     <div className="absolute left-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity cursor-grab">
@@ -133,9 +272,9 @@ const ContentManagement = () => {
                         
                         {col.id === 'approved' || col.id === 'scheduled' ? (
                           <div className="flex gap-3 text-xs text-muted-foreground">
-                            <span className="flex items-center gap-1"><Eye className="w-3.5 h-3.5" /> 1.2k</span>
-                            <span className="flex items-center gap-1"><ThumbsUp className="w-3.5 h-3.5" /> 45</span>
-                            <span className="flex items-center gap-1"><MessageSquare className="w-3.5 h-3.5" /> 12</span>
+                            <span className="flex items-center gap-1"><Eye className="w-3.5 h-3.5" /> {(post.viralityScore * 14).toLocaleString()}</span>
+                            <span className="flex items-center gap-1"><ThumbsUp className="w-3.5 h-3.5" /> {Math.round(post.viralityScore * 0.6)}</span>
+                            <span className="flex items-center gap-1"><MessageSquare className="w-3.5 h-3.5" /> {Math.round(post.viralityScore * 0.15)}</span>
                           </div>
                         ) : (
                           <div className="flex -space-x-2">
@@ -149,7 +288,11 @@ const ContentManagement = () => {
                 ))}
                 
                 {/* Add Card Button */}
-                <button className="w-full py-3 border-2 border-dashed border-border/50 rounded-xl text-sm font-medium text-muted-foreground hover:border-emerald-500/50 hover:text-emerald-500 hover:bg-emerald-500/5 transition-colors flex items-center justify-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setIsModalOpen(true)}
+                  className="w-full py-3 border-2 border-dashed border-border/50 rounded-xl text-sm font-medium text-muted-foreground hover:border-emerald-500/50 hover:text-emerald-500 hover:bg-emerald-500/5 transition-colors flex items-center justify-center gap-2"
+                >
                   <Plus className="w-4 h-4" /> Add Post
                 </button>
               </div>

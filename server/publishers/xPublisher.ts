@@ -75,6 +75,15 @@ export class XPublisher implements PlatformPublisher {
     }
 
     const handle = (payload.profileHandle || "creator").replace(/^@/, "");
+    const threadTweets =
+      Array.isArray(payload.tweets) && payload.tweets.length > 0
+        ? payload.tweets.map((t) => t.trim()).filter(Boolean)
+        : payload.content.length > 280 && payload.content.includes("\n\n")
+        ? payload.content
+            .split(/\n\n+/)
+            .map((t) => t.trim())
+            .filter(Boolean)
+        : [payload.content.trim()];
 
     // Sandbox / Simulation
     if (isSandbox || !token) {
@@ -101,38 +110,51 @@ export class XPublisher implements PlatformPublisher {
         commentResult,
         details: {
           characterCount: payload.content.length,
+          tweetCount: threadTweets.length,
           handle,
           mode: "sandbox_simulation",
         },
       };
     }
 
-    // Production X API v2 Dispatch
+    // Production X API v2 Dispatch (single tweet or threaded reply chain)
     try {
-      const tweetResponse = await axios.post(
-        "https://api.twitter.com/2/tweets",
-        { text: payload.content },
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-            "Content-Type": "application/json",
-          },
-          timeout: 10000,
-        }
-      );
+      let rootTweetId: string | undefined;
+      let previousTweetId: string | undefined;
 
-      const tweetId = tweetResponse.data?.data?.id;
+      for (const tweetText of threadTweets) {
+        const body: Record<string, unknown> = { text: tweetText.slice(0, 280) };
+        if (previousTweetId) {
+          body.reply = { in_reply_to_tweet_id: previousTweetId };
+        }
+        const tweetResponse = await axios.post(
+          "https://api.twitter.com/2/tweets",
+          body,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json",
+            },
+            timeout: 10000,
+          }
+        );
+        const createdId = tweetResponse.data?.data?.id as string | undefined;
+        if (!rootTweetId) rootTweetId = createdId;
+        previousTweetId = createdId;
+      }
+
+      const tweetId = rootTweetId;
       const publishedUrl = `https://x.com/${handle}/status/${tweetId}`;
 
       let commentResult: { success: boolean; commentId?: string; error?: string } | undefined = undefined;
 
-      if (payload.firstComment && payload.firstComment.trim() && tweetId) {
+      if (payload.firstComment && payload.firstComment.trim() && (previousTweetId || tweetId)) {
         try {
           const replyResponse = await axios.post(
             "https://api.twitter.com/2/tweets",
             {
-              text: payload.firstComment,
-              reply: { in_reply_to_tweet_id: tweetId },
+              text: payload.firstComment.slice(0, 280),
+              reply: { in_reply_to_tweet_id: previousTweetId || tweetId },
             },
             {
               headers: {
