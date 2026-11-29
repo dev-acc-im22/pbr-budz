@@ -35,6 +35,8 @@ export interface PublishResult {
 
 export interface PlatformCredentials {
   accessToken?: string;
+  refreshToken?: string;
+  expiresAt?: string;
   authorUrn?: string; // e.g. urn:li:person:abcdef or urn:li:organization:123456
   isSandboxMode?: boolean;
 }
@@ -66,5 +68,5 @@ export interface PublishingLogEntry {
   errorMessage?: string;
   timestamp: string;
   hasFirstComment?: boolean;
-  firstCommentStatus?: 'posted' | 'failed' | 'none';
+  firstCommentStatus?: 'posted' | 'scheduled' | 'failed' | 'none';
 }

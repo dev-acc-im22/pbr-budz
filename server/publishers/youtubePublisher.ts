@@ -79,6 +79,7 @@ export class YouTubePublisher implements PlatformPublisher {
   }
 
   async publish(payload: PublishPayload, customCreds?: PlatformCredentials): Promise<PublishResult> {
+    const { token, channelId, isSandbox } = this.getEffectiveCredentials(customCreds);
     const nowIso = new Date().toISOString();
 
     if (!payload.content || payload.content.trim().length === 0) {
@@ -90,32 +91,112 @@ export class YouTubePublisher implements PlatformPublisher {
       };
     }
 
-    // Community tab or video concept publication simulation/live dispatch
-    const postId = `Ugkx${Math.random().toString(36).substring(2, 10)}${Date.now().toString().substring(8)}`;
-    const publishedUrl = `https://youtube.com/post/${postId}`;
+    if (isSandbox || !token) {
+      const postId = `Ugkx${Math.random().toString(36).substring(2, 10)}${Date.now().toString().substring(8)}`;
+      const publishedUrl = `https://youtube.com/post/${postId}`;
 
-    let commentResult: { success: boolean; commentId?: string } | undefined = undefined;
-    if (payload.firstComment && payload.firstComment.trim()) {
-      commentResult = {
+      let commentResult: { success: boolean; commentId?: string } | undefined = undefined;
+      if (payload.firstComment && payload.firstComment.trim()) {
+        commentResult = {
+          success: true,
+          commentId: `yt_pinned_${Date.now()}`,
+        };
+      }
+
+      return {
         success: true,
-        commentId: `yt_pinned_${Date.now()}`,
+        platform: "youtube",
+        isSimulated: true,
+        platformPostId: postId,
+        publishedUrl,
+        timestamp: nowIso,
+        commentResult,
+        details: {
+          title: payload.title,
+          hasPoll: payload.mediaType === "poll",
+          mode: "sandbox_simulation",
+        },
       };
     }
 
-    return {
-      success: true,
-      platform: "youtube",
-      isSimulated: true,
-      platformPostId: postId,
-      publishedUrl,
-      timestamp: nowIso,
-      commentResult,
-      details: {
-        title: payload.title,
-        hasPoll: payload.mediaType === "poll",
-        mode: "sandbox_simulation",
-      },
-    };
+    // Live YouTube Data API v3: post announcement / pinned comment thread on channel's latest video
+    try {
+      const searchRes = await axios.get("https://www.googleapis.com/youtube/v3/search", {
+        params: {
+          part: "snippet",
+          forMine: true,
+          type: "video",
+          order: "date",
+          maxResults: 1,
+        },
+        headers: { Authorization: `Bearer ${token}` },
+        timeout: 10000,
+      });
+
+      const latestVideoId = searchRes.data?.items?.[0]?.id?.videoId as string | undefined;
+      if (!latestVideoId) {
+        return {
+          success: false,
+          platform: "youtube",
+          error: "No uploaded YouTube videos found on this channel to attach a community update comment.",
+          timestamp: nowIso,
+        };
+      }
+
+      const commentText = [payload.title, payload.content, payload.firstComment]
+        .filter((part) => typeof part === "string" && part.trim().length > 0)
+        .join("\n\n")
+        .slice(0, 9000);
+
+      const threadRes = await axios.post(
+        "https://www.googleapis.com/youtube/v3/commentThreads",
+        {
+          snippet: {
+            channelId: channelId || undefined,
+            videoId: latestVideoId,
+            topLevelComment: {
+              snippet: {
+                textOriginal: commentText,
+              },
+            },
+          },
+        },
+        {
+          params: { part: "snippet" },
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          timeout: 12000,
+        }
+      );
+
+      const createdId = String(threadRes.data?.id || Date.now());
+      return {
+        success: true,
+        platform: "youtube",
+        isSimulated: false,
+        platformPostId: createdId,
+        publishedUrl: `https://www.youtube.com/watch?v=${latestVideoId}&lc=${createdId}`,
+        timestamp: nowIso,
+        commentResult: payload.firstComment
+          ? { success: true, commentId: createdId }
+          : undefined,
+        details: {
+          videoId: latestVideoId,
+          channelId,
+        },
+      };
+    } catch (error: unknown) {
+      const axiosErr = error as { response?: { data?: { error?: { message?: string } } }; message?: string };
+      const errMsg = axiosErr.response?.data?.error?.message || axiosErr.message || "Failed to publish on YouTube";
+      return {
+        success: false,
+        platform: "youtube",
+        error: `YouTube Publishing Error: ${errMsg}`,
+        timestamp: nowIso,
+      };
+    }
   }
 }
 

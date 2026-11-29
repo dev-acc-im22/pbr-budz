@@ -1450,6 +1450,29 @@
   ],
   "inboxThreads": [
     {
+      "id": "msg_5890c6f2d5",
+      "platform": "linkedin",
+      "senderName": "Demo Webhook Lead",
+      "senderHandle": "@demo_lead",
+      "interactionType": "comment",
+      "postTitle": "Growth Launch",
+      "content": "Interested! Send me the GUIDE please",
+      "receivedAt": "2026-11-29T18:17:15.148Z",
+      "status": "auto_replied",
+      "source": "webhook",
+      "replies": [
+        {
+          "id": "rep_0dbac9e3",
+          "sender": "auto_dm",
+          "senderLabel": "Auto-DM (GUIDE)",
+          "text": "Hey Demo! Thanks for commenting — here is the full B2B Growth Playbook link as promised: /r/bp_guide",
+          "sentAt": "2026-11-29T18:17:15.149Z",
+          "deliveryMode": "sandbox"
+        }
+      ],
+      "triggeredRuleName": "B2B Playbook Keyword Auto-DM"
+    },
+    {
       "id": "msg_42bda58698",
       "platform": "linkedin",
       "senderName": "Sam Operator",
@@ -1523,7 +1546,7 @@
       "dmTemplate": "Hey {{name}}! Thanks for commenting — here is the full B2B Growth Playbook link as promised: {{link}}",
       "shortLinkCode": "bp_guide",
       "isActive": true,
-      "triggeredCount": 20,
+      "triggeredCount": 21,
       "conversionsCount": 7,
       "createdAt": "2026-11-24T08:05:00.656Z"
     },
@@ -1542,6 +1565,18 @@
     }
   ],
   "autoDmLogs": [
+    {
+      "id": "dmlog_b5b1b909",
+      "ruleId": "rule_guide_1",
+      "ruleName": "B2B Playbook Keyword Auto-DM",
+      "threadId": "msg_5890c6f2d5",
+      "platform": "linkedin",
+      "recipientHandle": "@demo_lead",
+      "keywordMatched": "GUIDE",
+      "dmSent": "Hey Demo! Thanks for commenting — here is the full B2B Growth Playbook link as promised: /r/bp_guide",
+      "deliveryMode": "sandbox",
+      "timestamp": "2026-11-29T18:17:15.149Z"
+    },
     {
       "id": "dmlog_e09c4c94",
       "ruleId": "rule_guide_1",

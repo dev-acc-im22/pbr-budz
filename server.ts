@@ -13,6 +13,15 @@ import {
   SocialPlatform,
   WorkspaceRole,
 } from "./server/growthEngine";
+import {
+  dispatchLiveReplyOrDm,
+  getRecentWebhookEvents,
+  getWebhookVerifyToken,
+  ingestWebhookBatch,
+  parsePlatformWebhookEvents,
+  verifyWebhookSignature,
+  WebhookPlatform,
+} from "./server/webhookService";
 
 const VALID_SOCIAL_PLATFORMS = ["linkedin", "instagram", "x", "youtube", "pinterest", "reddit"] as const;
 type ValidSocialPlatform = (typeof VALID_SOCIAL_PLATFORMS)[number];
@@ -175,7 +184,20 @@ async function startServer() {
   const app = express();
   const PORT = 3000;
 
-  app.use(express.json());
+  app.use(
+    express.json({
+      limit: "20mb",
+      verify: (req, _res, buf) => {
+        (req as express.Request & { rawBody?: string }).rawBody = buf.toString("utf8");
+      },
+    })
+  );
+  app.use(
+    express.text({
+      type: ["application/atom+xml", "application/xml", "text/xml"],
+      limit: "2mb",
+    })
+  );
 
   // API routes
   app.get("/api/health", (req, res) => {
@@ -189,12 +211,39 @@ async function startServer() {
       if (!action) {
         return res.status(400).json({ success: false, error: "Action is required" });
       }
+
+      const enrichedPayload: Record<string, unknown> = { ...(payload || {}) };
+      if (action === "repurposeContent" && typeof enrichedPayload.content === "string") {
+        const rawInput = enrichedPayload.content.trim();
+        if (
+          (enrichedPayload.sourceType === "article" || enrichedPayload.sourceType === "pdf") &&
+          /^https?:\/\//i.test(rawInput)
+        ) {
+          const safeUrl = isPublicHttpUrl(rawInput);
+          if (safeUrl) {
+            try {
+              const pageRes = await axios.get(safeUrl.toString(), {
+                timeout: 8000,
+                maxContentLength: 2_000_000,
+                headers: { "User-Agent": "BrandPilotRepurposer/1.0" },
+              });
+              const extracted = extractPlainTextFromHtml(String(pageRes.data || ""));
+              if (extracted.length > 80) {
+                enrichedPayload.content = `Source URL: ${safeUrl.toString()}\n\nExtracted Article Content:\n${extracted}`;
+              }
+            } catch {
+              // Keep original URL/content if external host blocks scraping
+            }
+          }
+        }
+      }
+
       const voiceDirective = growthEngine.getActiveVoiceDirective();
       const userBio = publishingEngine.getUserSettings().bio?.trim();
       const activeDirective = [voiceDirective, userBio ? `Creator Persona Guidance: ${userBio}` : ""]
         .filter(Boolean)
         .join("\n\n") || undefined;
-      const data = await handleGeminiAction(action, payload, activeDirective);
+      const data = await handleGeminiAction(action, enrichedPayload, activeDirective);
       res.json({ success: true, data });
     } catch (error: unknown) {
       console.error("Error in /api/gemini/execute:", error);
@@ -575,23 +624,77 @@ async function startServer() {
 
       const tokenRes = await axios.post(cfg.tokenUrl, bodyParams.toString(), { headers, timeout: 12000 });
       const accessToken: string | undefined = tokenRes.data?.access_token;
+      const refreshToken: string | undefined = tokenRes.data?.refresh_token;
+      const expiresIn = Number(tokenRes.data?.expires_in);
+      const expiresAt =
+        Number.isFinite(expiresIn) && expiresIn > 0
+          ? new Date(Date.now() + expiresIn * 1000).toISOString()
+          : undefined;
 
       if (!accessToken) {
         throw new Error("No access token returned by provider.");
       }
 
+      let resolvedAuthorUrn: string | undefined;
+      let resolvedNameOverride: string | undefined;
+      let resolvedAvatarOverride: string | undefined;
+
+      // Resolve Meta Instagram Business Account ID automatically after OAuth
+      if (platformParam === "instagram") {
+        try {
+          const pagesRes = await axios.get("https://graph.facebook.com/v19.0/me/accounts", {
+            params: {
+              fields: "id,name,instagram_business_account{id,username,name,profile_picture_url}",
+              access_token: accessToken,
+            },
+            timeout: 8000,
+          });
+          const pages = Array.isArray(pagesRes.data?.data) ? pagesRes.data.data : [];
+          const withIg = pages.find((p: { instagram_business_account?: { id?: string } }) => p.instagram_business_account?.id);
+          if (withIg?.instagram_business_account?.id) {
+            const ig = withIg.instagram_business_account;
+            resolvedAuthorUrn = String(ig.id);
+            resolvedNameOverride = ig.username ? `@${ig.username}` : ig.name;
+            resolvedAvatarOverride = ig.profile_picture_url;
+          }
+        } catch {
+          // Fall back to verifyCredentials
+        }
+      }
+
+      // Resolve default Pinterest Board ID automatically after OAuth
+      if (platformParam === "pinterest") {
+        try {
+          const boardsRes = await axios.get("https://api.pinterest.com/v5/boards", {
+            headers: { Authorization: `Bearer ${accessToken}` },
+            params: { page_size: 5 },
+            timeout: 8000,
+          });
+          const firstBoard = boardsRes.data?.items?.[0];
+          if (firstBoard?.id) {
+            resolvedAuthorUrn = String(firstBoard.id);
+          }
+        } catch {
+          // Fall back to verifyCredentials
+        }
+      }
+
       const publisher = getPublisher(platformParam);
       const verification = await publisher.verifyCredentials({
         accessToken,
+        authorUrn: resolvedAuthorUrn,
         isSandboxMode: false,
       });
 
-      const accountName = verification.accountDetails?.name || `${platformParam} Account`;
-      const accountHandle = verification.accountDetails?.urn || accountName;
+      const accountName = resolvedNameOverride || verification.accountDetails?.name || `${platformParam} Account`;
+      const accountHandle =
+        verification.accountDetails?.urn || resolvedAuthorUrn || accountName;
 
       publishingEngine.setCredentials(platformParam, {
         accessToken,
-        authorUrn: accountHandle,
+        refreshToken,
+        expiresAt,
+        authorUrn: resolvedAuthorUrn || accountHandle,
         isSandboxMode: false,
       });
 
@@ -600,7 +703,7 @@ async function startServer() {
         handle: accountHandle,
         displayName: accountName,
         accountEmail: verification.accountDetails?.email,
-        avatarUrl: verification.accountDetails?.avatarUrl,
+        avatarUrl: resolvedAvatarOverride || verification.accountDetails?.avatarUrl,
         authMethod: "oauth",
         isVerified: true,
         isLiveApiConnected: verification.valid,
@@ -634,6 +737,85 @@ async function startServer() {
   };
 
   app.get(["/api/oauth/:platform/callback", "/api/oauth/:platform/callback/"], handleOAuthCallback);
+
+  app.get("/api/oauth/status", (req, res) => {
+    const platforms = VALID_SOCIAL_PLATFORMS.map((plat) => {
+      const cfg = getOAuthConfig(plat);
+      const creds = publishingEngine.getCredentials(plat);
+      return {
+        platform: plat,
+        oauthConfigured: Boolean(cfg.clientId && cfg.clientSecret),
+        requiredEnvVars: [cfg.clientIdEnv, cfg.clientSecretEnv],
+        liveTokenActive: Boolean(creds.isConfigured && !creds.isSandboxMode),
+        hasRefreshToken: creds.hasRefreshToken,
+        expiresAt: creds.expiresAt || null,
+        callbacks: {
+          dev: `${DEV_APP_URL}/api/oauth/${plat}/callback`,
+          shared: `${SHARED_APP_URL}/api/oauth/${plat}/callback`,
+        },
+        webhooks: {
+          dev: `${DEV_APP_URL}/api/webhooks/${plat}`,
+          shared: `${SHARED_APP_URL}/api/webhooks/${plat}`,
+        },
+      };
+    });
+    res.json({ platforms, verifyTokenConfigured: Boolean(process.env.WEBHOOK_VERIFY_TOKEN?.trim()) });
+  });
+
+  app.post("/api/oauth/:platform/refresh", async (req, res) => {
+    const rawParam = req.params.platform;
+    if (!isValidPlatform(rawParam)) {
+      return res.status(400).json({ success: false, error: "Unsupported platform" });
+    }
+    const platformParam = normalizePlatform(rawParam) as ValidSocialPlatform;
+    const rawCreds = publishingEngine.getRawCredentials(platformParam);
+    const cfg = getOAuthConfig(platformParam);
+
+    if (!rawCreds.refreshToken) {
+      return res.status(400).json({ success: false, error: "No refresh token stored for this platform." });
+    }
+    if (!cfg.clientId || !cfg.clientSecret) {
+      return res.status(400).json({ success: false, error: "OAuth client credentials not configured on server." });
+    }
+
+    try {
+      const bodyParams = new URLSearchParams({
+        grant_type: "refresh_token",
+        refresh_token: rawCreds.refreshToken,
+      });
+      const headers: Record<string, string> = {
+        "Content-Type": "application/x-www-form-urlencoded",
+      };
+      if (platformParam === "x" || platformParam === "reddit" || platformParam === "pinterest") {
+        const basic = Buffer.from(`${cfg.clientId}:${cfg.clientSecret}`).toString("base64");
+        headers.Authorization = `Basic ${basic}`;
+        if (platformParam === "reddit") headers["User-Agent"] = "BrandPilotAI/1.0";
+      } else {
+        bodyParams.set("client_id", cfg.clientId);
+        bodyParams.set("client_secret", cfg.clientSecret);
+      }
+
+      const tokenRes = await axios.post(cfg.tokenUrl, bodyParams.toString(), { headers, timeout: 12000 });
+      const accessToken = tokenRes.data?.access_token as string | undefined;
+      if (!accessToken) throw new Error("Provider did not return a refreshed access token.");
+      const nextRefresh = (tokenRes.data?.refresh_token as string | undefined) || rawCreds.refreshToken;
+      const expiresIn = Number(tokenRes.data?.expires_in);
+      const expiresAt =
+        Number.isFinite(expiresIn) && expiresIn > 0
+          ? new Date(Date.now() + expiresIn * 1000).toISOString()
+          : rawCreds.expiresAt;
+
+      const updated = publishingEngine.setCredentials(platformParam, {
+        accessToken,
+        refreshToken: nextRefresh,
+        expiresAt,
+        isSandboxMode: false,
+      });
+      res.json({ success: true, credentials: updated });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
 
   // Queue Slots Management (Persistent)
   app.get("/api/publish/queue-slots", (req, res) => {
@@ -727,6 +909,66 @@ async function startServer() {
       const err = error as Error;
       res.status(500).json({ success: false, error: err.message });
     }
+  });
+
+  // Evergreen Queue Management Routes
+  app.get("/api/evergreen", (req, res) => {
+    res.json({
+      items: publishingEngine.getEvergreenItems(),
+      autoQueueEnabled: publishingEngine.getUserSettings().evergreenAutoQueue,
+    });
+  });
+
+  app.post("/api/evergreen", (req, res) => {
+    try {
+      const item = req.body;
+      if (!item?.id || !item?.title || !item?.content) {
+        return res.status(400).json({ success: false, error: "Evergreen item id, title, and content are required." });
+      }
+      const saved = publishingEngine.upsertEvergreenItem(item);
+      res.json({ success: true, item: saved, items: publishingEngine.getEvergreenItems() });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.post("/api/evergreen/sync", (req, res) => {
+    try {
+      const { items = [], replace = false } = req.body || {};
+      const synced = publishingEngine.syncEvergreenItems(items, Boolean(replace));
+      res.json({ success: true, items: synced });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.post("/api/evergreen/run-autopilot", async (req, res) => {
+    try {
+      const result = await publishingEngine.runEvergreenAutopilot(true);
+      res.json({ success: true, ...result, items: publishingEngine.getEvergreenItems() });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.patch("/api/evergreen/:id/toggle", (req, res) => {
+    const updated = publishingEngine.toggleEvergreenItem(req.params.id);
+    if (!updated) return res.status(404).json({ success: false, error: "Evergreen item not found" });
+    res.json({ success: true, item: updated, items: publishingEngine.getEvergreenItems() });
+  });
+
+  app.post("/api/evergreen/:id/recycle", (req, res) => {
+    try {
+      const outcome = publishingEngine.recycleEvergreenItem(req.params.id, req.body || {});
+      res.json({ success: true, ...outcome, items: publishingEngine.getEvergreenItems() });
+    } catch (error: unknown) {
+      res.status(500).json({ success: false, error: (error as Error).message });
+    }
+  });
+
+  app.delete("/api/evergreen/:id", (req, res) => {
+    const items = publishingEngine.deleteEvergreenItem(req.params.id);
+    res.json({ success: true, items });
   });
 
   // ==============================
@@ -1071,6 +1313,15 @@ async function startServer() {
     }
   });
 
+  app.post("/api/links/:code/simulate-click", (req, res) => {
+    const link = growthEngine.resolveAndTrackClick(req.params.code, {
+      userAgent: req.get("user-agent"),
+      referer: req.get("referer") || "brandpilot-in-app",
+    });
+    if (!link) return res.status(404).json({ success: false, error: "Short link not found" });
+    res.json({ success: true, link });
+  });
+
   app.post("/api/links/:code/conversion", (req, res) => {
     const link = growthEngine.recordConversion(req.params.code);
     if (!link) return res.status(404).json({ success: false, error: "Short link not found" });
@@ -1118,10 +1369,31 @@ async function startServer() {
     res.json(growthEngine.getInboxState());
   });
 
-  app.post("/api/inbox/:id/reply", (req, res) => {
+  app.post("/api/inbox/:id/reply", async (req, res) => {
     const text = typeof req.body?.text === "string" ? req.body.text.trim() : "";
     if (!text) return res.status(400).json({ success: false, error: "Reply text is required" });
-    const thread = growthEngine.addInboxReply(req.params.id, text, "me", req.body?.senderLabel || "Alex Creator");
+    const state = growthEngine.getInboxState();
+    const existing = state.threads.find((t) => t.id === req.params.id);
+    if (!existing) return res.status(404).json({ success: false, error: "Thread not found" });
+
+    const dispatchMeta = await dispatchLiveReplyOrDm(existing, text);
+    const thread = growthEngine.addInboxReply(
+      req.params.id,
+      text,
+      "me",
+      req.body?.senderLabel || "Alex Creator",
+      dispatchMeta
+    );
+    if (!thread) return res.status(404).json({ success: false, error: "Thread not found" });
+    res.json({ success: true, thread, deliveryMode: dispatchMeta.deliveryMode });
+  });
+
+  app.patch("/api/inbox/:id/status", (req, res) => {
+    const nextStatus = req.body?.status;
+    if (!["unread", "auto_replied", "replied", "resolved"].includes(String(nextStatus))) {
+      return res.status(400).json({ success: false, error: "Invalid thread status" });
+    }
+    const thread = growthEngine.updateInboxThreadStatus(req.params.id, nextStatus);
     if (!thread) return res.status(404).json({ success: false, error: "Thread not found" });
     res.json({ success: true, thread });
   });
@@ -1151,7 +1423,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/inbox/inbound", (req, res) => {
+  app.post("/api/inbox/inbound", async (req, res) => {
     try {
       const {
         platform = "linkedin",
@@ -1160,6 +1432,8 @@ async function startServer() {
         interactionType = "comment",
         content = "",
         postTitle,
+        externalThreadId,
+        externalActorId,
       } = req.body || {};
 
       if (!String(content).trim()) {
@@ -1178,12 +1452,109 @@ async function startServer() {
         interactionType: validType,
         content: String(content),
         postTitle: typeof postTitle === "string" ? postTitle : undefined,
+        source: "manual_test",
+        externalThreadId: typeof externalThreadId === "string" ? externalThreadId : undefined,
+        externalActorId: typeof externalActorId === "string" ? externalActorId : undefined,
       });
+
+      if (result.triggeredRule && result.dmLog && result.replyId) {
+        const dispatch = await dispatchLiveReplyOrDm(result.thread, result.dmLog.dmSent);
+        growthEngine.updateReplyDeliveryStatus(result.thread.id, result.replyId, result.dmLog.id, dispatch);
+      }
 
       res.json({ success: true, ...result });
     } catch (error: unknown) {
       res.status(500).json({ success: false, error: (error as Error).message });
     }
+  });
+
+  // ==============================
+  // 6. REAL-TIME SOCIAL WEBHOOKS (VERIFICATION + EVENT INGESTION)
+  // ==============================
+  app.get("/api/webhooks/config", (req, res) => {
+    const endpoints = VALID_SOCIAL_PLATFORMS.map((plat) => ({
+      platform: plat,
+      devUrl: `${DEV_APP_URL}/api/webhooks/${plat}`,
+      sharedUrl: `${SHARED_APP_URL}/api/webhooks/${plat}`,
+      liveApiConnected: Boolean(
+        publishingEngine.getCredentials(plat).isConfigured &&
+          !publishingEngine.getCredentials(plat).isSandboxMode
+      ),
+    }));
+    res.json({
+      endpoints,
+      verifyTokenHint: process.env.WEBHOOK_VERIFY_TOKEN?.trim()
+        ? "Custom WEBHOOK_VERIFY_TOKEN active"
+        : "Default preview token (set WEBHOOK_VERIFY_TOKEN in Secrets for production)",
+      recentEvents: getRecentWebhookEvents(),
+    });
+  });
+
+  app.get(["/api/webhooks/:platform", "/api/webhooks/:platform/"], (req, res) => {
+    const rawParam = req.params.platform;
+    if (!isValidPlatform(rawParam)) {
+      return res.status(400).json({ ok: false, error: "Unsupported platform" });
+    }
+    const platform = normalizePlatform(rawParam) as WebhookPlatform;
+
+    // Instagram / Meta & YouTube Hub Challenge verification
+    const hubChallenge = typeof req.query["hub.challenge"] === "string" ? req.query["hub.challenge"] : "";
+    const hubVerifyToken = typeof req.query["hub.verify_token"] === "string" ? req.query["hub.verify_token"] : "";
+    if (hubChallenge) {
+      if (platform === "instagram" && hubVerifyToken !== getWebhookVerifyToken()) {
+        return res.status(403).send("Invalid verify token");
+      }
+      return res.status(200).send(hubChallenge);
+    }
+
+    // X Account Activity CRC Challenge
+    const crcToken = typeof req.query.crc_token === "string" ? req.query.crc_token : "";
+    if (platform === "x" && crcToken) {
+      const secret = process.env.X_CLIENT_SECRET?.trim() || getWebhookVerifyToken();
+      const hmac = crypto.createHmac("sha256", secret).update(crcToken).digest("base64");
+      return res.status(200).json({ response_token: `sha256=${hmac}` });
+    }
+
+    // LinkedIn Webhook Validation Challenge
+    const challengeCode = typeof req.query.challengeCode === "string" ? req.query.challengeCode : "";
+    if (platform === "linkedin" && challengeCode) {
+      const secret = process.env.LINKEDIN_CLIENT_SECRET?.trim() || getWebhookVerifyToken();
+      const challengeResponse = crypto
+        .createHmac("sha256", secret)
+        .update(challengeCode)
+        .digest("hex");
+      return res.status(200).json({ challengeCode, challengeResponse });
+    }
+
+    return res.status(200).json({ ok: true, platform, status: "webhook_ready" });
+  });
+
+  app.post(["/api/webhooks/:platform", "/api/webhooks/:platform/"], async (req, res) => {
+    const rawParam = req.params.platform;
+    if (!isValidPlatform(rawParam)) {
+      return res.status(400).json({ success: false, error: "Unsupported platform" });
+    }
+    const platform = normalizePlatform(rawParam) as WebhookPlatform;
+    const rawBody =
+      (req as express.Request & { rawBody?: string }).rawBody ||
+      (typeof req.body === "string" ? req.body : JSON.stringify(req.body || {}));
+
+    const sigCheck = verifyWebhookSignature(platform, req, rawBody);
+    if (!sigCheck.valid) {
+      return res.status(401).json({ success: false, error: sigCheck.reason || "Invalid webhook signature" });
+    }
+
+    const bodyObj =
+      typeof req.body === "object" && req.body !== null
+        ? (req.body as Record<string, unknown>)
+        : {};
+    const parsedEvents = parsePlatformWebhookEvents(platform, bodyObj, rawBody);
+    if (parsedEvents.length === 0) {
+      return res.status(200).json({ success: true, processed: 0, note: "Webhook acknowledged (no inbound message events)." });
+    }
+
+    const processed = await ingestWebhookBatch(platform, parsedEvents, sigCheck.verifiedBySecret);
+    return res.status(200).json({ success: true, processed: processed.length, items: processed });
   });
 
   app.get("/api/automations", (req, res) => {

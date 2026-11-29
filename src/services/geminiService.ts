@@ -91,38 +91,27 @@ export const generateThumbnailsAndTitles = async (topic: string) => {
   }
 };
 
-export const repurposeContent = async (sourceType: 'youtube' | 'article' | 'pdf' | 'format', content: string) => {
-  const ai = getAi();
-  if (!ai) {
-    return `[Mock Repurposed Post from ${sourceType}]\n\nHere is a great post based on your ${sourceType} content:\n\n${content.substring(0, 100)}...`;
-  }
+export const repurposeContent = async (
+  sourceType: "youtube" | "article" | "pdf" | "format",
+  content: string,
+  options?: { tone?: string; postLength?: string; targetPlatform?: string }
+): Promise<string> => {
+  const fallback = `Key takeaways from this ${sourceType} source:\n\n1. Focus on one high-impact bottleneck.\n2. Break complex workflows into repeatable steps.\n3. Share concrete metrics from real execution.\n\nReference: ${content.substring(0, 120)}${content.length > 120 ? "..." : ""}\n\nWhat would you add to this framework?`;
 
-  let prompt = "";
-  switch (sourceType) {
-    case 'youtube':
-      prompt = `Turn the following YouTube video link/description into a highly engaging LinkedIn post. Focus on the key takeaways and make it actionable:\n\n${content}`;
-      break;
-    case 'article':
-      prompt = `Summarize the following article link/content into a compelling LinkedIn post. Highlight the main arguments and ask a question at the end to drive engagement:\n\n${content}`;
-      break;
-    case 'pdf':
-      prompt = `Extract the most valuable insights from the following text (extracted from a PDF) and format it into a professional LinkedIn post with bullet points:\n\n${content}`;
-      break;
-    case 'format':
-      prompt = `Take the following clunky or unformatted text and rewrite it into a clean, readable, and professional LinkedIn post. Use appropriate spacing, emojis, and a strong hook:\n\n${content}`;
-      break;
-  }
+  const result = await callServerGemini<{ text?: string } | string>(
+    "repurposeContent",
+    {
+      sourceType,
+      content,
+      tone: options?.tone || "Professional",
+      postLength: options?.postLength || "Standard (1300 chars)",
+      targetPlatform: options?.targetPlatform || "LinkedIn",
+    },
+    { text: fallback }
+  );
 
-  try {
-    const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
-      contents: prompt,
-    });
-    return response.text || "";
-  } catch (error) {
-    console.error("Error repurposing content:", error);
-    throw error;
-  }
+  if (typeof result === "string") return result;
+  return result?.text || fallback;
 };
 
 export const generatePinterestPinFromUrl = async (url: string, aspectRatio: string) => {
@@ -766,22 +755,35 @@ export const generateShortsScript = async (topic: string, tone: string) => {
   }
 };
 
-export const generatePostFromTranscript = async (transcript: string, persona: string, formatting: string) => {
-  const ai = getAi();
-  if (!ai) {
-    return `[MOCK POST]\n\nConsistency > Perfection.\n\nMost people think they need a groundbreaking idea to post on LinkedIn.\n\nThey don't.\n\nThey just need to show up every day with something valuable.\n\nThat's the real secret to building an audience.\n\nStop trying to go viral.\nStart documenting your journey.\n\nWhat's your biggest struggle with consistency?`;
-  }
+export const generatePostFromTranscript = async (
+  transcript: string,
+  persona: string,
+  formatting: string,
+  targetPlatform = "LinkedIn"
+): Promise<string> => {
+  const fallback = `${transcript.split(/(?<=[.!?])\s+/)[0] || "Key insight:"}\n\n${transcript}\n\nWhat is your perspective on this?`;
 
-  try {
-    const response = await ai.models.generateContent({
-      model: "gemini-3-flash-preview",
-      contents: `Turn the following voice transcript into a professional, engaging LinkedIn post.\n\nTranscript: "${transcript}"\n\nPersona/Style: ${persona}\nFormatting Preference: ${formatting}\n\nMake sure it has a strong hook, clear formatting, and an engaging question at the end.`,
-    });
-    return response.text || "";
-  } catch (error) {
-    console.error("Error generating post from transcript:", error);
-    throw error;
-  }
+  const result = await callServerGemini<{ text?: string } | string>(
+    "generatePostFromTranscript",
+    { transcript, persona, formatting, targetPlatform },
+    { text: fallback }
+  );
+
+  if (typeof result === "string") return result;
+  return result?.text || fallback;
+};
+
+export const transcribeAudioFile = async (
+  base64Data: string,
+  mimeType: string,
+  fileName: string
+): Promise<string> => {
+  const result = await callServerGemini<{ transcript?: string }>(
+    "transcribeAudio",
+    { base64Data, mimeType, fileName },
+    { transcript: "" }
+  );
+  return result?.transcript || "";
 };
 
 export const generatePostContent = async (title: string, platform: string) => {

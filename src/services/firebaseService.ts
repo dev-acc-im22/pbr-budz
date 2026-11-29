@@ -91,6 +91,8 @@ export interface UserSettings {
   smartScheduling?: boolean;
   emailDigest?: boolean;
   evergreenAutoQueue?: boolean;
+  defaultFirstCommentDelay?: string;
+  defaultAutoFirstComment?: boolean;
 }
 
 export interface Post {
@@ -279,6 +281,8 @@ const DEFAULT_USER_SETTINGS: UserSettings = {
   smartScheduling: true,
   emailDigest: true,
   evergreenAutoQueue: true,
+  defaultFirstCommentDelay: 'Immediately',
+  defaultAutoFirstComment: true,
 };
 
 const syncSingleJobToServer = async (post: Post) => {
@@ -706,11 +710,18 @@ export const subscribeToAllPosts = (callback: (posts: Post[]) => void) => {
       callback(localPosts);
       return;
     }
+    const localById = new Map(localPosts.map((p) => [p.id, p]));
+    const enrichedFirestore = firestorePosts.map((fp) => {
+      const localMatch = fp.id ? localById.get(fp.id) : undefined;
+      return localMatch?.firstCommentDelay && !fp.firstCommentDelay
+        ? { ...fp, firstCommentDelay: localMatch.firstCommentDelay }
+        : fp;
+    });
     const demoExtras = isDemoContentEnabled()
       ? localPosts.filter((p) => p.id && DEMO_POST_IDS.has(p.id))
       : [];
-    const seen = new Set(firestorePosts.map((p) => p.id));
-    callback([...firestorePosts, ...demoExtras.filter((d) => !seen.has(d.id))]);
+    const seen = new Set(enrichedFirestore.map((p) => p.id));
+    callback([...enrichedFirestore, ...demoExtras.filter((d) => !seen.has(d.id))]);
   };
 
   emitCombined();
@@ -1363,29 +1374,64 @@ export const setDemoContentEnabled = (enabled: boolean): boolean => {
     true
   );
 
+  void fetch('/api/evergreen/sync', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ items: nextEvergreen, replace: true }),
+  }).catch(() => {});
+
   return enabled;
 };
 
 export const getEvergreenItems = async (): Promise<EvergreenItem[]> => {
+  let localItems: EvergreenItem[] | null = null;
   try {
     const raw = localStorage.getItem(LOCAL_STORAGE_EVERGREEN_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed)) {
-        return parsed;
+        localItems = parsed as EvergreenItem[];
       }
     }
   } catch (err) {
     console.warn('Failed to parse evergreen queue from localStorage:', err);
   }
 
+  try {
+    const res = await fetch('/api/evergreen');
+    if (res.ok) {
+      const data = await res.json();
+      if (Array.isArray(data?.items) && data.items.length > 0) {
+        localStorage.setItem(LOCAL_STORAGE_EVERGREEN_KEY, JSON.stringify(data.items));
+        return data.items as EvergreenItem[];
+      }
+    }
+  } catch {
+    // Offline fallback
+  }
+
+  if (localItems !== null) {
+    if (localItems.length > 0) {
+      void fetch('/api/evergreen/sync', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ items: localItems, replace: false }),
+      }).catch(() => {});
+    }
+    return localItems;
+  }
+
   if (!isDemoContentEnabled()) {
     return [];
   }
 
-  // Initialize with rich defaults when demo content is enabled
   try {
     localStorage.setItem(LOCAL_STORAGE_EVERGREEN_KEY, JSON.stringify(DEFAULT_EVERGREEN_ITEMS));
+    void fetch('/api/evergreen/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ items: DEFAULT_EVERGREEN_ITEMS, replace: false }),
+    }).catch(() => {});
   } catch (err) {
     void err;
   }
@@ -1402,6 +1448,16 @@ export const saveEvergreenItem = async (item: EvergreenItem): Promise<void> => {
   }
   localStorage.setItem(LOCAL_STORAGE_EVERGREEN_KEY, JSON.stringify(current));
   window.dispatchEvent(new Event('brandpilot_evergreen_updated'));
+
+  try {
+    await fetch('/api/evergreen', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(item),
+    });
+  } catch (err) {
+    console.warn('Failed to sync evergreen item to server:', err);
+  }
 };
 
 export const deleteEvergreenItem = async (id: string): Promise<void> => {
@@ -1409,6 +1465,12 @@ export const deleteEvergreenItem = async (id: string): Promise<void> => {
   const updated = current.filter((i) => i.id !== id);
   localStorage.setItem(LOCAL_STORAGE_EVERGREEN_KEY, JSON.stringify(updated));
   window.dispatchEvent(new Event('brandpilot_evergreen_updated'));
+
+  try {
+    await fetch(`/api/evergreen/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  } catch (err) {
+    console.warn('Failed to delete evergreen item on server:', err);
+  }
 };
 
 export const toggleEvergreenItemStatus = async (id: string): Promise<void> => {
@@ -1418,6 +1480,12 @@ export const toggleEvergreenItemStatus = async (id: string): Promise<void> => {
     item.status = item.status === 'active' ? 'paused' : 'active';
     localStorage.setItem(LOCAL_STORAGE_EVERGREEN_KEY, JSON.stringify(current));
     window.dispatchEvent(new Event('brandpilot_evergreen_updated'));
+  }
+
+  try {
+    await fetch(`/api/evergreen/${encodeURIComponent(id)}/toggle`, { method: 'PATCH' });
+  } catch (err) {
+    console.warn('Failed to toggle evergreen item on server:', err);
   }
 };
 
@@ -1430,13 +1498,12 @@ export const recycleEvergreenItemNow = async (
     scheduledDate?: Date;
     tags?: string[];
   }
-): Promise<Post> => {
+): Promise<{ id?: string }> => {
   const current = await getEvergreenItems();
   const item = current.find((i) => i.id === itemId);
-  
-  const targetDate = remixedPost.scheduledDate || new Date(Date.now() + 2 * 60 * 60 * 1000); // 2 hours ahead
 
-  // Schedule the post into the unified calendar & queue
+  const targetDate = remixedPost.scheduledDate || new Date(Date.now() + 2 * 60 * 60 * 1000);
+
   const scheduled = await savePost({
     title: remixedPost.title,
     content: remixedPost.content,
@@ -1449,18 +1516,147 @@ export const recycleEvergreenItemNow = async (
     viralityScore: item?.viralityScore || 90,
   });
 
-  // Update item recycle metadata and set next schedule date
   if (item) {
     item.lastRecycledDate = new Date().toISOString();
     const daysAhead = item.recycleDays || 60;
     item.nextScheduledDate = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000).toISOString();
-    item.views = Math.round(item.views * 1.15); // simulate growth
+    item.views = Math.round(item.views * 1.15);
     item.likes = Math.round(item.likes * 1.12);
     localStorage.setItem(LOCAL_STORAGE_EVERGREEN_KEY, JSON.stringify(current));
     window.dispatchEvent(new Event('brandpilot_evergreen_updated'));
   }
 
+  try {
+    await fetch(`/api/evergreen/${encodeURIComponent(itemId)}/recycle`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        title: remixedPost.title,
+        content: remixedPost.content,
+        platform: remixedPost.platform,
+        scheduledDate: targetDate.toISOString(),
+        tags: remixedPost.tags,
+      }),
+    });
+  } catch (err) {
+    console.warn('Failed to sync recycled evergreen item to server:', err);
+  }
+
   return scheduled;
 };
+
+export const runEvergreenAutopilotNow = async (): Promise<{
+  recycledCount: number;
+  items: EvergreenItem[];
+}> => {
+  const res = await fetch('/api/evergreen/run-autopilot', { method: 'POST' });
+  if (!res.ok) {
+    throw new Error('Failed to run evergreen auto-pilot cycle.');
+  }
+  const data = await res.json();
+  if (Array.isArray(data?.items)) {
+    localStorage.setItem(LOCAL_STORAGE_EVERGREEN_KEY, JSON.stringify(data.items));
+    window.dispatchEvent(new Event('brandpilot_evergreen_updated'));
+  }
+  if (Array.isArray(data?.queuedPosts) && data.queuedPosts.length > 0) {
+    const localPosts = getLocalPosts();
+    for (const qp of data.queuedPosts) {
+      if (!localPosts.some((p) => p.id === qp.id)) {
+        localPosts.unshift({
+          ...qp,
+          createdAt: new Date(),
+          scheduledDate: qp.scheduledDate ? new Date(qp.scheduledDate) : new Date(),
+          authorUID: auth.currentUser?.uid || 'local_user',
+          tags: ['Evergreen', 'AutoPilot'],
+          isEvergreen: true,
+        });
+      }
+    }
+    saveLocalPosts(localPosts);
+  }
+  return {
+    recycledCount: Number(data?.recycledCount || 0),
+    items: (data?.items || []) as EvergreenItem[],
+  };
+};
+
+// ==========================================
+// Comment Library Snippets Persistence
+// ==========================================
+
+export interface CommentLibrarySnippet {
+  id: string;
+  title: string;
+  desc: string;
+  isDefault?: boolean;
+}
+
+const LOCAL_STORAGE_COMMENT_LIBRARY_KEY = 'brandpilot_comment_library';
+
+export const DEFAULT_COMMENT_TEMPLATES: CommentLibrarySnippet[] = [
+  {
+    id: 'tpl_1',
+    title: 'Newsletter Plug',
+    desc: 'Join 10k+ founders getting my weekly playbook here: https://brandpilot.ai/newsletter',
+    isDefault: true,
+  },
+  {
+    id: 'tpl_2',
+    title: 'Course Link',
+    desc: 'Want the full step-by-step system? Grab the walkthrough + templates here: https://brandpilot.ai/academy',
+    isDefault: true,
+  },
+  {
+    id: 'tpl_3',
+    title: 'Free Resource',
+    desc: 'Grab my free checklist + swipe file right here (no opt-in needed): https://brandpilot.ai/resources',
+    isDefault: true,
+  },
+];
+
+export const getCommentLibrary = (): CommentLibrarySnippet[] => {
+  try {
+    const raw = localStorage.getItem(LOCAL_STORAGE_COMMENT_LIBRARY_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed as CommentLibrarySnippet[];
+      }
+    }
+    localStorage.setItem(LOCAL_STORAGE_COMMENT_LIBRARY_KEY, JSON.stringify(DEFAULT_COMMENT_TEMPLATES));
+  } catch (err) {
+    console.warn('Failed to load comment library:', err);
+  }
+  return DEFAULT_COMMENT_TEMPLATES;
+};
+
+export const saveCommentLibrarySnippet = (title: string, desc: string): CommentLibrarySnippet[] => {
+  const current = getCommentLibrary();
+  const next: CommentLibrarySnippet[] = [
+    {
+      id: 'tpl_' + Date.now(),
+      title: title.trim(),
+      desc: desc.trim(),
+    },
+    ...current,
+  ];
+  try {
+    localStorage.setItem(LOCAL_STORAGE_COMMENT_LIBRARY_KEY, JSON.stringify(next));
+  } catch (err) {
+    console.warn('Failed to save comment snippet:', err);
+  }
+  return next;
+};
+
+export const deleteCommentLibrarySnippet = (id: string): CommentLibrarySnippet[] => {
+  const updated = getCommentLibrary().filter((item) => item.id !== id);
+  try {
+    localStorage.setItem(LOCAL_STORAGE_COMMENT_LIBRARY_KEY, JSON.stringify(updated));
+  } catch (err) {
+    console.warn('Failed to delete comment snippet:', err);
+  }
+  return updated;
+};
+
 
 

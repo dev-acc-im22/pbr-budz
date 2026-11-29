@@ -23,6 +23,12 @@ import {
   testPlatformConnection,
   getQueueSlots,
 } from "@/services/firebaseService";
+import {
+  fetchOAuthStatus,
+  refreshPlatformOAuth,
+  type PlatformOAuthStatus,
+  type SocialPlatform,
+} from "@/services/growthService";
 import { toast } from "sonner";
 
 interface PublishingInfrastructureModalProps {
@@ -87,6 +93,8 @@ export const PublishingInfrastructureModal = ({
   const [authorUrn, setAuthorUrn] = useState("");
   const [isSandboxMode, setIsSandboxMode] = useState(true);
   const [testResult, setTestResult] = useState<{ valid?: boolean; message?: string } | null>(null);
+  const [oauthStatusMap, setOauthStatusMap] = useState<Record<string, PlatformOAuthStatus>>({});
+  const [isRefreshingToken, setIsRefreshingToken] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -103,9 +111,10 @@ export const PublishingInfrastructureModal = ({
   const loadData = async () => {
     setIsLoading(true);
     try {
-      const [status, slotsRes] = await Promise.all([
+      const [status, slotsRes, oauthRes] = await Promise.all([
         getPublishingStatus().catch(() => null),
         getQueueSlots().catch(() => ({ slots: [] })),
+        fetchOAuthStatus().catch(() => null),
       ]);
 
       if (status) {
@@ -113,6 +122,13 @@ export const PublishingInfrastructureModal = ({
       }
       if (slotsRes?.slots) {
         setQueueSlotsList(slotsRes.slots);
+      }
+      if (oauthRes?.platforms) {
+        const mapped: Record<string, PlatformOAuthStatus> = {};
+        oauthRes.platforms.forEach((p) => {
+          mapped[p.platform] = p;
+        });
+        setOauthStatusMap(mapped);
       }
     } catch (e) {
       console.error("Failed to load publishing data:", e);
@@ -198,7 +214,22 @@ export const PublishingInfrastructureModal = ({
     }
   };
 
+  const handleRefreshOAuthToken = async () => {
+    setIsRefreshingToken(true);
+    try {
+      await refreshPlatformOAuth(selectedPlatform as SocialPlatform);
+      toast.success(`Refreshed ${currentPlatformConfig.name} OAuth access token.`);
+      await loadData();
+      await loadPlatformCreds(selectedPlatform);
+    } catch (err: unknown) {
+      toast.error((err as Error).message || "Could not refresh OAuth token.");
+    } finally {
+      setIsRefreshingToken(false);
+    }
+  };
+
   const currentPlatformConfig = PLATFORMS_CONFIG.find((p) => p.id === selectedPlatform) || PLATFORMS_CONFIG[0];
+  const currentOAuthStatus = oauthStatusMap[selectedPlatform];
 
   return (
     <div className="fixed inset-0 bg-slate-900/70 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto">
@@ -532,16 +563,30 @@ export const PublishingInfrastructureModal = ({
                   </div>
                 )}
 
-                <div className="flex items-center justify-between pt-2 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={handleTestConnection}
-                    disabled={isTestingCreds}
-                    className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold transition-all flex items-center gap-2 disabled:opacity-50"
-                  >
-                    {isTestingCreds ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                    Test {currentPlatformConfig.name} Connection
-                  </button>
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleTestConnection}
+                      disabled={isTestingCreds}
+                      className="px-4 py-2 border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs font-bold transition-all flex items-center gap-2 disabled:opacity-50"
+                    >
+                      {isTestingCreds ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                      Test {currentPlatformConfig.name} Connection
+                    </button>
+
+                    {currentOAuthStatus?.hasRefreshToken && (
+                      <button
+                        type="button"
+                        onClick={handleRefreshOAuthToken}
+                        disabled={isRefreshingToken}
+                        className="px-3.5 py-2 border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-indigo-700 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 disabled:opacity-50"
+                      >
+                        {isRefreshingToken ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+                        Refresh OAuth Token
+                      </button>
+                    )}
+                  </div>
 
                   <button
                     type="submit"
@@ -553,6 +598,43 @@ export const PublishingInfrastructureModal = ({
                   </button>
                 </div>
               </form>
+
+              {currentOAuthStatus && (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-slate-800">
+                      OAuth &amp; Webhook Endpoints ({currentPlatformConfig.name})
+                    </span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        currentOAuthStatus.oauthConfigured
+                          ? "bg-emerald-100 text-emerald-700"
+                          : "bg-amber-100 text-amber-800"
+                      }`}
+                    >
+                      {currentOAuthStatus.oauthConfigured
+                        ? currentOAuthStatus.liveTokenActive
+                          ? "OAuth Configured • Live Token Active"
+                          : "OAuth Ready (Needs User Sign-In)"
+                        : `Requires ${currentOAuthStatus.requiredEnvVars.join(" & ")}`}
+                    </span>
+                  </div>
+                  <div className="grid gap-1.5 text-[11px] font-mono text-slate-600">
+                    <div className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 break-all">
+                      <strong className="font-sans text-slate-700">OAuth Callback (Dev):</strong>{" "}
+                      {currentOAuthStatus.callbacks.dev}
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 break-all">
+                      <strong className="font-sans text-slate-700">OAuth Callback (Live):</strong>{" "}
+                      {currentOAuthStatus.callbacks.shared}
+                    </div>
+                    <div className="bg-white border border-slate-200 rounded-lg px-2.5 py-1.5 break-all">
+                      <strong className="font-sans text-slate-700">Webhook Endpoint:</strong>{" "}
+                      {currentOAuthStatus.webhooks.dev}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           )}
 

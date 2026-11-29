@@ -67,6 +67,7 @@ export class RedditPublisher implements PlatformPublisher {
   }
 
   async publish(payload: PublishPayload, customCreds?: PlatformCredentials): Promise<PublishResult> {
+    const { token, isSandbox } = this.getEffectiveCredentials(customCreds);
     const nowIso = new Date().toISOString();
 
     if (!payload.content || payload.content.trim().length === 0) {
@@ -78,41 +79,119 @@ export class RedditPublisher implements PlatformPublisher {
       };
     }
 
-    // Extract subreddit if mentioned in title or content, default to r/Entrepreneur
-    const subredditMatch = (payload.title + " " + payload.content).match(/r\/([a-zA-Z0-9_]+)/);
+    // Extract subreddit if mentioned in title, content, or handle; default to Entrepreneur
+    const subredditMatch = `${payload.title || ""} ${payload.content} ${payload.profileHandle || ""}`.match(
+      /r\/([a-zA-Z0-9_]+)/
+    );
     const subreddit = subredditMatch ? subredditMatch[1] : "Entrepreneur";
 
-    const threadId = Math.random().toString(36).substring(2, 8);
-    const titleSlug = (payload.title || "reddit-post")
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, "_")
-      .substring(0, 40);
+    if (isSandbox || !token) {
+      const threadId = Math.random().toString(36).substring(2, 8);
+      const titleSlug = (payload.title || "reddit-post")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "_")
+        .substring(0, 40);
 
-    const publishedUrl = `https://reddit.com/r/${subreddit}/comments/${threadId}/${titleSlug}/`;
+      const publishedUrl = `https://reddit.com/r/${subreddit}/comments/${threadId}/${titleSlug}/`;
 
-    let commentResult: { success: boolean; commentId?: string } | undefined = undefined;
-    if (payload.firstComment && payload.firstComment.trim()) {
-      commentResult = {
+      let commentResult: { success: boolean; commentId?: string } | undefined = undefined;
+      if (payload.firstComment && payload.firstComment.trim()) {
+        commentResult = {
+          success: true,
+          commentId: `comment_${Date.now()}`,
+        };
+      }
+
+      return {
         success: true,
-        commentId: `comment_${Date.now()}`,
+        platform: "reddit",
+        isSimulated: true,
+        platformPostId: `t3_${threadId}`,
+        publishedUrl,
+        timestamp: nowIso,
+        commentResult,
+        details: {
+          subreddit: `r/${subreddit}`,
+          title: payload.title,
+          executedFirstCommentTactic: Boolean(payload.firstComment),
+          mode: "sandbox_simulation",
+        },
       };
     }
 
-    return {
-      success: true,
-      platform: "reddit",
-      isSimulated: true,
-      platformPostId: `t3_${threadId}`,
-      publishedUrl,
-      timestamp: nowIso,
-      commentResult,
-      details: {
-        subreddit: `r/${subreddit}`,
-        title: payload.title,
-        executedFirstCommentTactic: Boolean(payload.firstComment),
-        mode: "sandbox_simulation",
-      },
-    };
+    try {
+      const submitParams = new URLSearchParams({
+        api_type: "json",
+        kind: "self",
+        sr: subreddit,
+        title: (payload.title || payload.content.split("\n")[0] || "Discussion").slice(0, 300),
+        text: payload.content,
+      });
+
+      const submitRes = await axios.post("https://oauth.reddit.com/api/submit", submitParams.toString(), {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          "User-Agent": "BrandPilotAI/1.0",
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+        timeout: 15000,
+      });
+
+      const errors = submitRes.data?.json?.errors;
+      if (Array.isArray(errors) && errors.length > 0) {
+        throw new Error(errors.map((e: string[]) => e.join(": ")).join("; "));
+      }
+
+      const data = submitRes.data?.json?.data || {};
+      const thingId = String(data.name || `t3_${data.id || Date.now()}`);
+      const publishedUrl = data.url || `https://reddit.com/r/${subreddit}`;
+
+      let commentResult: { success: boolean; commentId?: string; error?: string } | undefined;
+      if (payload.firstComment && payload.firstComment.trim() && thingId) {
+        try {
+          const commentParams = new URLSearchParams({
+            api_type: "json",
+            thing_id: thingId,
+            text: payload.firstComment.trim(),
+          });
+          const commentRes = await axios.post("https://oauth.reddit.com/api/comment", commentParams.toString(), {
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "User-Agent": "BrandPilotAI/1.0",
+              "Content-Type": "application/x-www-form-urlencoded",
+            },
+            timeout: 10000,
+          });
+          const commentId = commentRes.data?.json?.data?.things?.[0]?.data?.id;
+          commentResult = { success: true, commentId: commentId || `comment_${Date.now()}` };
+        } catch (cErr: unknown) {
+          commentResult = { success: false, error: (cErr as Error).message };
+        }
+      }
+
+      return {
+        success: true,
+        platform: "reddit",
+        isSimulated: false,
+        platformPostId: thingId,
+        publishedUrl,
+        timestamp: nowIso,
+        commentResult,
+        details: {
+          subreddit: `r/${subreddit}`,
+          title: payload.title,
+        },
+      };
+    } catch (error: unknown) {
+      const axiosErr = error as { response?: { data?: { message?: string } }; message?: string };
+      const errMsg = axiosErr.response?.data?.message || axiosErr.message || "Failed to publish to Reddit";
+      return {
+        success: false,
+        platform: "reddit",
+        error: `Reddit Publishing Error: ${errMsg}`,
+        timestamp: nowIso,
+      };
+    }
   }
 }
 

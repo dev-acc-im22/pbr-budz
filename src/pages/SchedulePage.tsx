@@ -1146,7 +1146,7 @@ export const SchedulePage: React.FC = () => {
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
-                  AI Creations ({allPosts.length})
+                  Content That You've Generated
                 </button>
                 <button
                   type="button"

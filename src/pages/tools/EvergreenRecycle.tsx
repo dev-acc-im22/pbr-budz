@@ -41,11 +41,12 @@ import {
   deleteEvergreenItem,
   toggleEvergreenItemStatus,
   recycleEvergreenItemNow,
+  runEvergreenAutopilotNow,
   getUserSettings,
   saveUserSettings,
-  Post,
 } from "@/services/firebaseService";
 import { remixEvergreenPost, EvergreenRemixResult } from "@/services/geminiService";
+import { subscribeToGrowthEvents } from "@/services/growthService";
 import {
   LinkedInIcon,
   XIcon,
@@ -93,6 +94,7 @@ export const EvergreenRecycle: React.FC = () => {
     "linkedin" | "x" | "instagram" | "youtube" | "pinterest" | "reddit"
   >("linkedin");
   const [isScheduling, setIsScheduling] = useState(false);
+  const [isRunningAutopilot, setIsRunningAutopilot] = useState(false);
 
   // New Evergreen Item Modal State
   const [showAddModal, setShowAddModal] = useState(false);
@@ -116,7 +118,7 @@ export const EvergreenRecycle: React.FC = () => {
   };
 
   useEffect(() => {
-    loadQueue();
+    void loadQueue();
     const loadToggle = async () => {
       const settings = await getUserSettings().catch(() => null);
       if (settings && settings.evergreenAutoQueue !== undefined) {
@@ -124,13 +126,22 @@ export const EvergreenRecycle: React.FC = () => {
       }
     };
     void loadToggle();
-    const handleUpdate = () => loadQueue();
+    const handleUpdate = () => void loadQueue();
     const handleSettingsUpdate = () => void loadToggle();
     window.addEventListener("brandpilot_evergreen_updated", handleUpdate);
     window.addEventListener("brandpilot_settings_updated", handleSettingsUpdate);
+
+    const unsubEvents = subscribeToGrowthEvents((evt) => {
+      if (evt.type === "evergreen_updated" || evt.type === "settings_updated") {
+        void loadQueue();
+        if (evt.type === "settings_updated") void loadToggle();
+      }
+    });
+
     return () => {
       window.removeEventListener("brandpilot_evergreen_updated", handleUpdate);
       window.removeEventListener("brandpilot_settings_updated", handleSettingsUpdate);
+      unsubEvents();
     };
   }, []);
 
@@ -156,10 +167,34 @@ export const EvergreenRecycle: React.FC = () => {
     return Math.round(items.reduce((acc, i) => acc + (i.viralityScore || 85), 0) / items.length);
   }, [items]);
 
-  // Handle trigger Remix with Gemini
-  const handleOpenRemixStudio = async (item: EvergreenItem) => {
-    setActiveRemixItem(item);
-    setRemixTargetPlatform(item.platform);
+  const hoursSaved = useMemo(() => {
+    const activeCount = items.filter((i) => i.status === "active").length;
+    const recycledCount = items.filter((i) => Boolean(i.lastRecycledDate)).length;
+    const total = activeCount * 1.8 + recycledCount * 2.5;
+    return total > 0 ? total.toFixed(1) : "0.0";
+  }, [items]);
+
+  const handleRunAutopilot = async () => {
+    setIsRunningAutopilot(true);
+    try {
+      const res = await runEvergreenAutopilotNow();
+      if (res.recycledCount > 0) {
+        toast.success(`Auto-Pilot remixed & scheduled ${res.recycledCount} evergreen post(s) to your Calendar!`);
+      } else {
+        toast.info("No active evergreen items needed immediate recycling. Toggle Auto-Pilot or add a post.");
+      }
+      await loadQueue();
+    } catch {
+      toast.error("Failed to trigger Auto-Pilot cycle.");
+    } finally {
+      setIsRunningAutopilot(false);
+    }
+  };
+
+  const generateRemixForPlatform = async (
+    item: EvergreenItem,
+    targetPlatform: "linkedin" | "x" | "instagram" | "youtube" | "pinterest" | "reddit"
+  ) => {
     setIsGeneratingRemix(true);
     setRemixResult(null);
     setSelectedHookIndex(0);
@@ -169,7 +204,7 @@ export const EvergreenRecycle: React.FC = () => {
         originalTitle: item.title,
         originalContent: item.content,
         originalPlatform: item.platform,
-        targetPlatform: item.platform,
+        targetPlatform,
         recycleDays: item.recycleDays,
         strategy: item.preferredStrategy,
       });
@@ -178,25 +213,31 @@ export const EvergreenRecycle: React.FC = () => {
       if (result.remixedPost?.content) {
         setCustomRemixedContent(result.remixedPost.content);
       }
-    } catch (err) {
+    } catch {
       toast.error("Failed to generate AI hooks. Using offline template.");
     } finally {
       setIsGeneratingRemix(false);
     }
   };
 
-  // Switch hook in AI Remix Studio
+  // Handle trigger Remix with Gemini
+  const handleOpenRemixStudio = async (item: EvergreenItem) => {
+    setActiveRemixItem(item);
+    setRemixTargetPlatform(item.platform);
+    await generateRemixForPlatform(item, item.platform);
+  };
+
+  // Switch hook in AI Remix Studio cleanly preserving Gemini body structure
   const handleSelectHook = (index: number) => {
     setSelectedHookIndex(index);
     if (!remixResult || !activeRemixItem) return;
     const chosenHook = remixResult.hooks[index];
-    if (chosenHook) {
-      // Re-stitch post content with chosen hook
-      const lines = remixResult.remixedPost.content.split("\n\n");
-      // Replace top line or prepend
-      const newBody = `${chosenHook.hookText}\n\n${activeRemixItem.content}\n\n---\n🔁 Recycled from our highest-converting archive with updated 2026 data.`;
-      setCustomRemixedContent(newBody);
-    }
+    if (!chosenHook) return;
+
+    const baseContent = (customRemixedContent || remixResult.remixedPost?.content || activeRemixItem.content).trim();
+    const paragraphs = baseContent.split(/\n\n+/);
+    const bodyRest = paragraphs.length > 1 ? paragraphs.slice(1).join("\n\n") : activeRemixItem.content;
+    setCustomRemixedContent(`${chosenHook.hookText.trim()}\n\n${bodyRest}`);
   };
 
   // Confirm and Schedule Recycled Post
@@ -335,6 +376,17 @@ export const EvergreenRecycle: React.FC = () => {
               <span>{autoQueueEnabled ? "Auto-Queue: Active" : "Auto-Queue: Paused"}</span>
             </button>
 
+            {/* Run Auto-Pilot Cycle Now */}
+            <button
+              type="button"
+              disabled={isRunningAutopilot || items.length === 0}
+              onClick={() => void handleRunAutopilot()}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-card border border-border text-xs font-semibold text-foreground hover:bg-muted transition-all cursor-pointer disabled:opacity-50"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-emerald-500 ${isRunningAutopilot ? "animate-spin" : ""}`} />
+              <span>{isRunningAutopilot ? "Running..." : "Run Auto-Pilot"}</span>
+            </button>
+
             {/* View in Calendar */}
             <Link
               to="/tools/scheduling-calendar"
@@ -393,7 +445,7 @@ export const EvergreenRecycle: React.FC = () => {
               <span className="text-xs font-medium">Hours Saved / Month</span>
               <Clock className="w-4 h-4 text-indigo-500" />
             </div>
-            <div className="text-2xl font-bold text-foreground">~22.5 hrs</div>
+            <div className="text-2xl font-bold text-foreground">~{hoursSaved} hrs</div>
             <p className="text-[11px] text-muted-foreground mt-1">AI hooks replaces manual writing</p>
           </div>
         </div>
@@ -690,7 +742,12 @@ export const EvergreenRecycle: React.FC = () => {
                             <button
                               key={p}
                               type="button"
-                              onClick={() => setRemixTargetPlatform(p)}
+                              onClick={() => {
+                                setRemixTargetPlatform(p);
+                                if (activeRemixItem && p !== remixTargetPlatform) {
+                                  void generateRemixForPlatform(activeRemixItem, p);
+                                }
+                              }}
                               className={`flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl text-xs font-semibold border transition-all cursor-pointer ${
                                 isSelected
                                   ? "bg-emerald-600 text-white border-emerald-500 shadow-xs"
@@ -794,7 +851,7 @@ export const EvergreenRecycle: React.FC = () => {
                   <button
                     type="button"
                     disabled={isGeneratingRemix || isScheduling}
-                    onClick={() => activeRemixItem && handleOpenRemixStudio(activeRemixItem)}
+                    onClick={() => activeRemixItem && void generateRemixForPlatform(activeRemixItem, remixTargetPlatform)}
                     className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-card text-xs font-semibold text-foreground hover:bg-muted transition-all cursor-pointer"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isGeneratingRemix ? "animate-spin" : ""}`} />

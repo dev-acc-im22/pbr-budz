@@ -39,6 +39,7 @@ import {
   fetchTrackedLinks,
   getShortLinkUrl,
   recordLinkConversion,
+  simulateLinkClick,
   subscribeToGrowthEvents,
 } from "@/services/growthService";
 
@@ -133,6 +134,25 @@ const AnalyticsLinks: React.FC = () => {
       toast.success("Tracked short URL copied.");
     } catch {
       toast.error("Failed to copy URL.");
+    }
+  };
+
+  const handleCopyFullUtmUrl = async (fullUrl: string) => {
+    try {
+      await navigator.clipboard.writeText(fullUrl);
+      toast.success("Full UTM URL copied.");
+    } catch {
+      toast.error("Failed to copy UTM URL.");
+    }
+  };
+
+  const handleSimulateClick = async (code: string) => {
+    try {
+      await simulateLinkClick(code);
+      toast.success(`Logged live click on /r/${code}`);
+      loadAnalytics();
+    } catch {
+      toast.error("Failed to record click.");
     }
   };
 
@@ -305,20 +325,26 @@ const AnalyticsLinks: React.FC = () => {
                 </span>
               </div>
               <div className="divide-y divide-border/60">
-                {overview.recentClicks.slice(0, 6).map((evt) => (
-                  <div key={evt.id} className="py-2.5 flex items-center justify-between text-xs">
-                    <div className="flex items-center gap-2.5">
-                      <MousePointerClick className="w-3.5 h-3.5 text-[#5A54F9]" />
-                      <span className="font-mono font-semibold text-foreground">/r/{evt.code}</span>
-                      <span className="text-muted-foreground capitalize">
-                        · {evt.platform} · {evt.device}
+                {overview.recentClicks.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-muted-foreground">
+                    No link clicks logged yet. Create or test a short link in the UTM Short Links tab to see live telemetry.
+                  </div>
+                ) : (
+                  overview.recentClicks.slice(0, 6).map((evt) => (
+                    <div key={evt.id} className="py-2.5 flex items-center justify-between text-xs">
+                      <div className="flex items-center gap-2.5">
+                        <MousePointerClick className="w-3.5 h-3.5 text-[#5A54F9]" />
+                        <span className="font-mono font-semibold text-foreground">/r/{evt.code}</span>
+                        <span className="text-muted-foreground capitalize">
+                          · {evt.platform} · {evt.device}
+                        </span>
+                      </div>
+                      <span className="text-muted-foreground tabular-nums">
+                        {new Date(evt.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
                       </span>
                     </div>
-                    <span className="text-muted-foreground tabular-nums">
-                      {new Date(evt.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                    </span>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           </div>
@@ -335,66 +361,99 @@ const AnalyticsLinks: React.FC = () => {
             </div>
 
             <div className="divide-y divide-border/60">
-              {links.map((link) => (
-                <div
-                  key={link.id}
-                  className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
-                >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-bold text-foreground">{link.title}</span>
-                      <span className="text-xs font-mono text-[#5A54F9]">/r/{link.code}</span>
-                    </div>
-                    <div className="text-xs text-muted-foreground truncate">
-                      {link.fullUtmUrl}
-                    </div>
-                    <div className="text-xs text-muted-foreground tabular-nums pt-0.5">
-                      Platform: <span className="capitalize text-foreground">{link.platform}</span> ·{" "}
-                      <span className="font-semibold text-foreground">{link.clicks}</span> clicks ·{" "}
-                      <span className="font-semibold text-emerald-600 dark:text-emerald-400">
-                        {link.conversions}
-                      </span>{" "}
-                      signups
-                    </div>
-                  </div>
-
-                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                    <button
-                      type="button"
-                      onClick={() => handleCopyShortUrl(link.code)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-secondary hover:bg-muted text-xs font-semibold text-foreground cursor-pointer"
-                    >
-                      <Copy className="w-3.5 h-3.5" />
-                      <span>Copy</span>
-                    </button>
-                    <a
-                      href={`/r/${link.code}`}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border hover:bg-muted text-xs font-semibold text-foreground"
-                    >
-                      <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Test Click</span>
-                    </a>
-                    <button
-                      type="button"
-                      onClick={() => handleRecordConversion(link.code)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/10 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 border border-emerald-600/25 text-xs font-semibold transition-colors cursor-pointer"
-                    >
-                      <TrendingUp className="w-3.5 h-3.5" />
-                      <span>+1 Signup</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteLink(link.id)}
-                      aria-label={`Delete ${link.title}`}
-                      className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-muted cursor-pointer"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
+              {links.length === 0 ? (
+                <div className="p-10 text-center space-y-3">
+                  <p className="text-sm font-semibold text-foreground">No tracked UTM short links yet</p>
+                  <p className="text-xs text-muted-foreground">
+                    Create your first tracked `/r/:code` short link to measure clicks, signups, and audience peak times.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setShowLinkWizard(true)}
+                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#5A54F9] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>New UTM Short Link</span>
+                  </button>
                 </div>
-              ))}
+              ) : (
+                links.map((link) => (
+                  <div
+                    key={link.id}
+                    className="p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                  >
+                    <div className="space-y-1 min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="text-sm font-bold text-foreground">{link.title}</span>
+                        <span className="text-xs font-mono text-[#5A54F9]">/r/{link.code}</span>
+                      </div>
+                      <div className="text-xs text-muted-foreground truncate">
+                        {link.fullUtmUrl}
+                      </div>
+                      <div className="text-xs text-muted-foreground tabular-nums pt-0.5">
+                        Platform: <span className="capitalize text-foreground">{link.platform}</span> ·{" "}
+                        <span className="font-semibold text-foreground">{link.clicks}</span> clicks ·{" "}
+                        <span className="font-semibold text-emerald-600 dark:text-emerald-400">
+                          {link.conversions}
+                        </span>{" "}
+                        signups
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => handleCopyShortUrl(link.code)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-secondary hover:bg-muted text-xs font-semibold text-foreground cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy Short</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyFullUtmUrl(link.fullUtmUrl)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border hover:bg-muted text-xs font-semibold text-foreground cursor-pointer"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                        <span>Copy UTM</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleSimulateClick(link.code)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border hover:bg-muted text-xs font-semibold text-foreground cursor-pointer"
+                      >
+                        <MousePointerClick className="w-3.5 h-3.5 text-[#5A54F9]" />
+                        <span>Simulate Click</span>
+                      </button>
+                      <a
+                        href={`/r/${link.code}`}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border hover:bg-muted text-xs font-semibold text-foreground"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        <span>Open</span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleRecordConversion(link.code)}
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600/10 hover:bg-emerald-600 hover:text-white text-emerald-700 dark:text-emerald-300 border border-emerald-600/25 text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        <TrendingUp className="w-3.5 h-3.5" />
+                        <span>+1 Signup</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteLink(link.id)}
+                        aria-label={`Delete ${link.title}`}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-muted cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
             </div>
           </div>
         ) : (

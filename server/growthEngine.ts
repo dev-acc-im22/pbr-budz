@@ -110,6 +110,9 @@ export interface InboxReply {
   senderLabel: string;
   text: string;
   sentAt: string;
+  deliveryMode?: "live_api" | "sandbox";
+  externalReplyId?: string;
+  deliveryError?: string;
 }
 
 export interface InboxThread {
@@ -123,6 +126,9 @@ export interface InboxThread {
   receivedAt: string;
   status: "unread" | "replied" | "auto_replied" | "resolved";
   triggeredRuleName?: string;
+  source?: "webhook" | "manual_test" | "seed";
+  externalThreadId?: string;
+  externalActorId?: string;
   replies: InboxReply[];
 }
 
@@ -149,6 +155,8 @@ export interface AutoDmLog {
   recipientHandle: string;
   keywordMatched: string;
   dmSent: string;
+  deliveryMode?: "live_api" | "sandbox";
+  deliveryError?: string;
   timestamp: string;
 }
 
@@ -1007,16 +1015,29 @@ class GrowthEngine {
       if (link.platform !== "all" && byPlatformMap[link.platform]) {
         byPlatformMap[link.platform].clicks += link.clicks;
         byPlatformMap[link.platform].conversions += link.conversions;
+      } else if (link.platform === "all" && (link.clicks > 0 || link.conversions > 0)) {
+        if (!byPlatformMap.multi) {
+          byPlatformMap.multi = { platform: "Multi-Channel", clicks: 0, conversions: 0 };
+        }
+        byPlatformMap.multi.clicks += link.clicks;
+        byPlatformMap.multi.conversions += link.conversions;
       }
     }
 
+    const linkByCode = new Map(this.store.trackedLinks.map((l) => [l.code, l]));
     const dailySeries = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((day, i) => {
       const targetDay = (i + 1) % 7;
-      const clicks = this.store.clickEvents.filter((c) => c.dayOfWeek === targetDay).length;
+      const dayEvents = this.store.clickEvents.filter((c) => c.dayOfWeek === targetDay);
+      const clicks = dayEvents.length;
+      const estimatedConv = dayEvents.reduce((sum, evt) => {
+        const linked = linkByCode.get(evt.code);
+        if (!linked || linked.clicks <= 0) return sum;
+        return sum + linked.conversions / linked.clicks;
+      }, 0);
       return {
         day,
         clicks,
-        conversions: Math.max(0, Math.round(clicks * (conversionRate / 100))),
+        conversions: Math.round(estimatedConv),
       };
     });
 
@@ -1049,7 +1070,12 @@ class GrowthEngine {
     threadId: string,
     text: string,
     sender: "me" | "auto_dm" = "me",
-    senderLabel = "Alex Creator"
+    senderLabel = "Alex Creator",
+    deliveryMeta?: {
+      deliveryMode?: "live_api" | "sandbox";
+      externalReplyId?: string;
+      deliveryError?: string;
+    }
   ): InboxThread | null {
     const thread = this.store.inboxThreads.find((t) => t.id === threadId);
     if (!thread) return null;
@@ -1060,11 +1086,50 @@ class GrowthEngine {
       senderLabel,
       text: text.trim().slice(0, 1500),
       sentAt: new Date().toISOString(),
+      deliveryMode: deliveryMeta?.deliveryMode || "sandbox",
+      externalReplyId: deliveryMeta?.externalReplyId,
+      deliveryError: deliveryMeta?.deliveryError,
     });
     thread.status = sender === "auto_dm" ? "auto_replied" : "replied";
     this.saveStore();
     this.broadcast("inbox_updated", { thread });
     return thread;
+  }
+
+  public updateInboxThreadStatus(threadId: string, status: InboxThread["status"]): InboxThread | null {
+    const thread = this.store.inboxThreads.find((t) => t.id === threadId);
+    if (!thread) return null;
+    thread.status = status;
+    this.saveStore();
+    this.broadcast("inbox_updated", { thread });
+    return thread;
+  }
+
+  public updateReplyDeliveryStatus(
+    threadId: string,
+    replyId: string,
+    dmLogId: string | null,
+    meta: { deliveryMode: "live_api" | "sandbox"; externalReplyId?: string; deliveryError?: string }
+  ) {
+    const thread = this.store.inboxThreads.find((t) => t.id === threadId);
+    if (thread) {
+      const reply = thread.replies.find((r) => r.id === replyId);
+      if (reply) {
+        reply.deliveryMode = meta.deliveryMode;
+        reply.externalReplyId = meta.externalReplyId;
+        reply.deliveryError = meta.deliveryError;
+      }
+    }
+    if (dmLogId) {
+      const log = this.store.autoDmLogs.find((l) => l.id === dmLogId);
+      if (log) {
+        log.deliveryMode = meta.deliveryMode;
+        log.deliveryError = meta.deliveryError;
+      }
+    }
+    this.saveStore();
+    this.broadcast("inbox_updated", { thread });
+    this.broadcast("automations_updated", { dmLogId });
   }
 
   public processInboundInteraction(input: {
@@ -1074,7 +1139,10 @@ class GrowthEngine {
     interactionType: "comment" | "dm" | "mention";
     content: string;
     postTitle?: string;
-  }): { thread: InboxThread; triggeredRule: AutoDmRule | null; dmLog: AutoDmLog | null } {
+    source?: "webhook" | "manual_test" | "seed";
+    externalThreadId?: string;
+    externalActorId?: string;
+  }): { thread: InboxThread; triggeredRule: AutoDmRule | null; dmLog: AutoDmLog | null; replyId: string | null } {
     const thread: InboxThread = {
       id: `msg_${crypto.randomBytes(5).toString("hex")}`,
       platform: input.platform,
@@ -1085,6 +1153,9 @@ class GrowthEngine {
       content: input.content.trim().slice(0, 1200),
       receivedAt: new Date().toISOString(),
       status: "unread",
+      source: input.source || "manual_test",
+      externalThreadId: input.externalThreadId,
+      externalActorId: input.externalActorId,
       replies: [],
     };
 
@@ -1104,6 +1175,7 @@ class GrowthEngine {
     });
 
     let dmLog: AutoDmLog | null = null;
+    let replyId: string | null = null;
     if (matchedRule) {
       const linkPath = matchedRule.shortLinkCode ? `/r/${matchedRule.shortLinkCode}` : "https://brandpilot.ai/docs";
       const firstName = thread.senderName.split(" ")[0] || thread.senderName;
@@ -1111,14 +1183,16 @@ class GrowthEngine {
         .replace(/\{\{name\}\}/gi, firstName)
         .replace(/\{\{link\}\}/gi, linkPath);
 
+      replyId = `rep_${crypto.randomBytes(4).toString("hex")}`;
       thread.status = "auto_replied";
       thread.triggeredRuleName = matchedRule.name;
       thread.replies.push({
-        id: `rep_${crypto.randomBytes(4).toString("hex")}`,
+        id: replyId,
         sender: "auto_dm",
         senderLabel: `Auto-DM (${matchedRule.keyword})`,
         text: dmText,
         sentAt: new Date().toISOString(),
+        deliveryMode: "sandbox",
       });
 
       matchedRule.triggeredCount += 1;
@@ -1131,6 +1205,7 @@ class GrowthEngine {
         recipientHandle: thread.senderHandle,
         keywordMatched: matchedRule.keyword,
         dmSent: dmText,
+        deliveryMode: "sandbox",
         timestamp: new Date().toISOString(),
       };
       this.store.autoDmLogs.unshift(dmLog);
@@ -1142,7 +1217,7 @@ class GrowthEngine {
       this.broadcast("automations_updated", { rule: matchedRule, dmLog });
     }
 
-    return { thread, triggeredRule: matchedRule || null, dmLog };
+    return { thread, triggeredRule: matchedRule || null, dmLog, replyId };
   }
 
   public createAutoDmRule(input: {

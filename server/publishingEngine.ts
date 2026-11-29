@@ -34,18 +34,59 @@ export interface DispatchedOutcome {
   updatedAt: string;
 }
 
+export interface PendingFirstComment {
+  id: string;
+  postId: string;
+  postTitle: string;
+  platform: string;
+  platformPostId?: string;
+  publishedUrl?: string;
+  comment: string;
+  delayLabel: string;
+  executeAt: string;
+  status: "scheduled" | "posted" | "failed";
+  createdAt: string;
+  executedAt?: string;
+  errorMessage?: string;
+}
+
+export interface EvergreenItemRecord {
+  id: string;
+  title: string;
+  content: string;
+  platform: "linkedin" | "youtube" | "instagram" | "x" | "pinterest" | "reddit";
+  targetPlatforms: ("linkedin" | "youtube" | "instagram" | "x" | "pinterest" | "reddit")[];
+  recycleDays: number;
+  status: "active" | "paused" | "recycled";
+  viralityScore: number;
+  views: number;
+  likes: number;
+  reposts: number;
+  comments: number;
+  originalPublishedDate: string;
+  lastRecycledDate?: string | null;
+  nextScheduledDate: string;
+  autoPilot: boolean;
+  preferredStrategy: "ai_hook_remix" | "contrarian" | "story" | "step_by_step" | "direct_repost";
+  tags: string[];
+}
+
 export interface ServerUserSettings {
   timezone: string;
   bio: string;
   smartScheduling: boolean;
   emailDigest: boolean;
   evergreenAutoQueue: boolean;
+  defaultFirstCommentDelay?: string;
+  defaultAutoFirstComment?: boolean;
   timeSlots?: Array<{ time: string; hours: number; days: boolean[] }>;
 }
 
 interface PersistedPublishingStore {
   queue: PublishPayload[];
   dispatchLogs: PublishingLogEntry[];
+  pendingFirstComments: PendingFirstComment[];
+  evergreenItems: EvergreenItemRecord[];
   verifiedAccounts: Record<string, VerifiedAccountInfo>;
   credentials: Record<string, PlatformCredentials>;
   queueSlots: QueueSlot[];
@@ -67,6 +108,8 @@ const DEFAULT_USER_SETTINGS: ServerUserSettings = {
   smartScheduling: true,
   emailDigest: true,
   evergreenAutoQueue: true,
+  defaultFirstCommentDelay: "Immediately",
+  defaultAutoFirstComment: true,
   timeSlots: [
     { time: "08:15 AM", hours: 8, days: [true, true, true, true, true, false, false] },
     { time: "12:15 PM", hours: 12, days: [true, true, true, true, true, false, false] },
@@ -88,6 +131,9 @@ class PublishingEngine {
 
   private inMemoryQueue: Map<string, PublishPayload> = new Map();
   private dispatchLogs: PublishingLogEntry[] = [];
+  private pendingFirstComments: PendingFirstComment[] = [];
+  private evergreenItems: EvergreenItemRecord[] = [];
+  private lastAutopilotCheckMs = 0;
   private verifiedAccounts: Record<string, VerifiedAccountInfo> = {};
   private queueSlots: QueueSlot[] = [...DEFAULT_QUEUE_SLOTS];
   private dispatchedOutcomes: Record<string, DispatchedOutcome> = {};
@@ -161,6 +207,12 @@ class PublishingEngine {
       if (Array.isArray(parsed.dispatchLogs)) {
         this.dispatchLogs = parsed.dispatchLogs.slice(0, 50);
       }
+      if (Array.isArray(parsed.pendingFirstComments)) {
+        this.pendingFirstComments = parsed.pendingFirstComments.slice(0, 100);
+      }
+      if (Array.isArray(parsed.evergreenItems)) {
+        this.evergreenItems = parsed.evergreenItems;
+      }
       if (parsed.verifiedAccounts && typeof parsed.verifiedAccounts === "object") {
         this.verifiedAccounts = parsed.verifiedAccounts;
       }
@@ -202,6 +254,8 @@ class PublishingEngine {
       const payload: PersistedPublishingStore = {
         queue: Array.from(this.inMemoryQueue.values()),
         dispatchLogs: this.dispatchLogs.slice(0, 50),
+        pendingFirstComments: this.pendingFirstComments.slice(0, 100),
+        evergreenItems: this.evergreenItems,
         verifiedAccounts: this.verifiedAccounts,
         credentials: this.credentials,
         queueSlots: this.queueSlots,
@@ -216,11 +270,18 @@ class PublishingEngine {
     }
   }
 
+  public getRawCredentials(platform = "linkedin"): PlatformCredentials {
+    const key = normalizePlatformKey(platform);
+    return { ...(this.credentials[key] || {}) };
+  }
+
   public getCredentials(platform = "linkedin"): {
     isConfigured: boolean;
     authorUrn: string;
     isSandboxMode: boolean;
     maskedToken: string;
+    hasRefreshToken: boolean;
+    expiresAt?: string;
     verifiedAccount: VerifiedAccountInfo | null;
   } {
     const key = normalizePlatformKey(platform);
@@ -232,6 +293,8 @@ class PublishingEngine {
       authorUrn: creds.authorUrn || "",
       isSandboxMode: creds.isSandboxMode ?? true,
       maskedToken,
+      hasRefreshToken: Boolean(creds.refreshToken),
+      expiresAt: creds.expiresAt,
       verifiedAccount: this.verifiedAccounts[key] || null,
     };
   }
@@ -243,6 +306,12 @@ class PublishingEngine {
     }
     if (newCreds.accessToken !== undefined) {
       this.credentials[key].accessToken = newCreds.accessToken;
+    }
+    if (newCreds.refreshToken !== undefined) {
+      this.credentials[key].refreshToken = newCreds.refreshToken;
+    }
+    if (newCreds.expiresAt !== undefined) {
+      this.credentials[key].expiresAt = newCreds.expiresAt;
     }
     if (newCreds.authorUrn !== undefined) {
       this.credentials[key].authorUrn = newCreds.authorUrn;
@@ -488,7 +557,19 @@ class PublishingEngine {
       totalFailed: this.totalFailed,
       platformsSupported: ["linkedin", "x", "instagram", "youtube", "pinterest", "reddit"],
       recentLogs: this.dispatchLogs.slice(0, 20),
+      pendingFirstComments: this.pendingFirstComments.slice(0, 30),
     };
+  }
+
+  private parseFirstCommentDelayMs(delayLabel?: string): number {
+    if (!delayLabel) return 0;
+    const normalized = delayLabel.toLowerCase();
+    if (normalized.includes("immediate")) return 0;
+    const minMatch = normalized.match(/(\d+)\s*min/i);
+    if (minMatch) return Number(minMatch[1]) * 60 * 1000;
+    const hourMatch = normalized.match(/(\d+)\s*hour/i);
+    if (hourMatch) return Number(hourMatch[1]) * 60 * 60 * 1000;
+    return 0;
   }
 
   public async dispatchPostNow(post: PublishPayload): Promise<PublishResult> {
@@ -506,10 +587,54 @@ class PublishingEngine {
       });
     }
 
+    const shouldAttachFirstComment =
+      Boolean(normalizedPost.firstComment?.trim()) && normalizedPost.autoFirstComment !== false;
+    const delayLabel =
+      normalizedPost.firstCommentDelay || this.userSettings.defaultFirstCommentDelay || "Immediately";
+    const delayMs = shouldAttachFirstComment ? this.parseFirstCommentDelayMs(delayLabel) : 0;
+
+    const payloadForPublisher: PublishPayload = {
+      ...normalizedPost,
+      firstComment: shouldAttachFirstComment && delayMs === 0 ? normalizedPost.firstComment?.trim() : undefined,
+    };
+
     const publisher = getPublisher(normalizedPlatform);
     const creds = this.credentials[publisher.platformName] || {};
 
-    const result = await publisher.publish(normalizedPost, creds);
+    const result = await publisher.publish(payloadForPublisher, creds);
+
+    let firstCommentStatus: "posted" | "scheduled" | "failed" | "none" = "none";
+    if (shouldAttachFirstComment) {
+      if (result.success && delayMs > 0) {
+        const pendingEntry: PendingFirstComment = {
+          id: `fc_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+          postId: normalizedPost.id,
+          postTitle: normalizedPost.title || normalizedPost.content.substring(0, 40),
+          platform: normalizedPlatform,
+          platformPostId: result.platformPostId,
+          publishedUrl: result.publishedUrl,
+          comment: normalizedPost.firstComment!.trim(),
+          delayLabel,
+          executeAt: new Date(Date.now() + delayMs).toISOString(),
+          status: "scheduled",
+          createdAt: new Date().toISOString(),
+        };
+        this.pendingFirstComments.unshift(pendingEntry);
+        if (this.pendingFirstComments.length > 100) {
+          this.pendingFirstComments.pop();
+        }
+        firstCommentStatus = "scheduled";
+        this.emitUpdate("first_comment_updated", { entry: pendingEntry });
+      } else if (delayMs === 0) {
+        firstCommentStatus = result.commentResult?.success
+          ? "posted"
+          : result.commentResult?.error || !result.success
+          ? "failed"
+          : "none";
+      } else {
+        firstCommentStatus = "failed";
+      }
+    }
 
     const logEntry: PublishingLogEntry = {
       id: `log_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
@@ -521,8 +646,8 @@ class PublishingEngine {
       platformPostId: result.platformPostId,
       errorMessage: result.error,
       timestamp: result.timestamp,
-      hasFirstComment: Boolean(normalizedPost.firstComment),
-      firstCommentStatus: result.commentResult?.success ? "posted" : result.commentResult?.error ? "failed" : "none",
+      hasFirstComment: shouldAttachFirstComment,
+      firstCommentStatus,
     };
 
     this.dispatchLogs.unshift(logEntry);
@@ -669,6 +794,13 @@ class PublishingEngine {
         }
       }
 
+      await this.processPendingFirstComments();
+
+      if (this.userSettings.evergreenAutoQueue && Date.now() - this.lastAutopilotCheckMs >= 60_000) {
+        this.lastAutopilotCheckMs = Date.now();
+        await this.runEvergreenAutopilot(false);
+      }
+
       this.persistStore();
       return {
         processed: postsToProcess.length,
@@ -678,6 +810,252 @@ class PublishingEngine {
     } finally {
       this.isProcessing = false;
     }
+  }
+
+  private async processPendingFirstComments(): Promise<void> {
+    const nowMs = Date.now();
+    let changed = false;
+
+    for (const item of this.pendingFirstComments) {
+      if (item.status !== "scheduled") continue;
+      const executeMs = new Date(item.executeAt).getTime();
+      if (!Number.isFinite(executeMs) || executeMs > nowMs) continue;
+
+      try {
+        const creds = this.credentials[item.platform];
+        if (item.platform === "x" && creds?.accessToken && !creds.isSandboxMode && item.platformPostId) {
+          const axios = (await import("axios")).default;
+          await axios.post(
+            "https://api.twitter.com/2/tweets",
+            {
+              text: item.comment.slice(0, 280),
+              reply: { in_reply_to_tweet_id: item.platformPostId },
+            },
+            {
+              headers: {
+                Authorization: `Bearer ${creds.accessToken}`,
+                "Content-Type": "application/json",
+              },
+              timeout: 10000,
+            }
+          );
+        } else if (
+          item.platform === "linkedin" &&
+          creds?.accessToken &&
+          creds?.authorUrn &&
+          !creds.isSandboxMode &&
+          item.platformPostId
+        ) {
+          const axios = (await import("axios")).default;
+          const formattedAuthor = creds.authorUrn.startsWith("urn:li:")
+            ? creds.authorUrn
+            : `urn:li:person:${creds.authorUrn}`;
+          await axios.post(
+            `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(item.platformPostId)}/comments`,
+            {
+              actor: formattedAuthor,
+              message: { text: item.comment },
+            },
+            {
+              headers: {
+                Authorization: `Bearer ${creds.accessToken}`,
+                "X-Restli-Protocol-Version": "2.0.0",
+                "Content-Type": "application/json",
+              },
+              timeout: 10000,
+            }
+          );
+        }
+
+        item.status = "posted";
+        item.executedAt = new Date().toISOString();
+        const matchingLog = this.dispatchLogs.find((l) => l.postId === item.postId && l.hasFirstComment);
+        if (matchingLog) {
+          matchingLog.firstCommentStatus = "posted";
+        }
+        changed = true;
+        this.emitUpdate("first_comment_updated", { entry: item });
+      } catch (err: unknown) {
+        item.status = "failed";
+        item.executedAt = new Date().toISOString();
+        item.errorMessage = (err as Error).message || "Delayed first comment failed";
+        const matchingLog = this.dispatchLogs.find((l) => l.postId === item.postId && l.hasFirstComment);
+        if (matchingLog) {
+          matchingLog.firstCommentStatus = "failed";
+        }
+        changed = true;
+        this.emitUpdate("first_comment_updated", { entry: item });
+      }
+    }
+
+    if (changed) {
+      this.persistStore();
+    }
+  }
+
+  // ==============================
+  // Evergreen Auto-Queue Management
+  // ==============================
+  public getEvergreenItems(): EvergreenItemRecord[] {
+    return this.evergreenItems;
+  }
+
+  public syncEvergreenItems(items: EvergreenItemRecord[], replace = false): EvergreenItemRecord[] {
+    if (!Array.isArray(items)) return this.evergreenItems;
+    if (replace) {
+      this.evergreenItems = items;
+    } else {
+      const existingMap = new Map(this.evergreenItems.map((i) => [i.id, i]));
+      for (const incoming of items) {
+        if (incoming?.id) {
+          existingMap.set(incoming.id, incoming);
+        }
+      }
+      this.evergreenItems = Array.from(existingMap.values());
+    }
+    this.persistStore();
+    this.emitUpdate("evergreen_updated", { count: this.evergreenItems.length });
+    return this.evergreenItems;
+  }
+
+  public upsertEvergreenItem(item: EvergreenItemRecord): EvergreenItemRecord {
+    const idx = this.evergreenItems.findIndex((i) => i.id === item.id);
+    if (idx >= 0) {
+      this.evergreenItems[idx] = item;
+    } else {
+      this.evergreenItems.unshift(item);
+    }
+    this.persistStore();
+    this.emitUpdate("evergreen_updated", { itemId: item.id });
+    return item;
+  }
+
+  public toggleEvergreenItem(id: string): EvergreenItemRecord | null {
+    const item = this.evergreenItems.find((i) => i.id === id);
+    if (!item) return null;
+    item.status = item.status === "active" ? "paused" : "active";
+    this.persistStore();
+    this.emitUpdate("evergreen_updated", { itemId: item.id, status: item.status });
+    return item;
+  }
+
+  public deleteEvergreenItem(id: string): EvergreenItemRecord[] {
+    this.evergreenItems = this.evergreenItems.filter((i) => i.id !== id);
+    this.persistStore();
+    this.emitUpdate("evergreen_updated", { deletedId: id });
+    return this.evergreenItems;
+  }
+
+  public recycleEvergreenItem(
+    id: string,
+    payload?: {
+      title?: string;
+      content?: string;
+      platform?: string;
+      scheduledDate?: string;
+      tags?: string[];
+    }
+  ): { item: EvergreenItemRecord | null; queuedPost: PublishPayload | null } {
+    const item = this.evergreenItems.find((i) => i.id === id);
+    if (!item && !payload?.content) {
+      return { item: null, queuedPost: null };
+    }
+
+    const slot = this.getNextAvailableSlot();
+    const targetPlatform = normalizePlatformKey(payload?.platform || item?.platform || "linkedin");
+    const targetDate = payload?.scheduledDate || slot.nextSlotTime;
+
+    const queuedPost: PublishPayload = {
+      id: `eg_post_${Date.now()}_${Math.random().toString(36).substring(2, 6)}`,
+      title: payload?.title || `Remix: ${item?.title || "Evergreen Winner"}`,
+      content: payload?.content || item?.content || "",
+      platform: targetPlatform,
+      status: "scheduled",
+      scheduledDate: targetDate,
+    };
+
+    this.upsertScheduledPost(queuedPost);
+
+    if (item) {
+      const daysAhead = item.recycleDays || 60;
+      item.lastRecycledDate = new Date().toISOString();
+      item.nextScheduledDate = new Date(Date.now() + daysAhead * 24 * 60 * 60 * 1000).toISOString();
+      item.views = Math.round((item.views || 1000) * 1.15);
+      item.likes = Math.round((item.likes || 50) * 1.12);
+    }
+
+    this.persistStore();
+    this.emitUpdate("evergreen_updated", { itemId: id, queuedPost });
+    return { item: item || null, queuedPost };
+  }
+
+  public async runEvergreenAutopilot(forceRun = false): Promise<{
+    recycledCount: number;
+    recycledItems: EvergreenItemRecord[];
+    queuedPosts: PublishPayload[];
+  }> {
+    if (!this.userSettings.evergreenAutoQueue && !forceRun) {
+      return { recycledCount: 0, recycledItems: [], queuedPosts: [] };
+    }
+
+    const nowMs = Date.now();
+    const eligible = this.evergreenItems.filter((item) => {
+      if (item.status !== "active" || !item.autoPilot) return false;
+      if (item.lastRecycledDate && nowMs - new Date(item.lastRecycledDate).getTime() < 60 * 60 * 1000 && !forceRun) {
+        return false;
+      }
+      const nextMs = item.nextScheduledDate ? new Date(item.nextScheduledDate).getTime() : Infinity;
+      const origMs = item.originalPublishedDate ? new Date(item.originalPublishedDate).getTime() : nowMs;
+      const daysSinceOrig = (nowMs - origMs) / (1000 * 60 * 60 * 24);
+      if (nextMs <= nowMs) return true;
+      if (forceRun && !item.lastRecycledDate && daysSinceOrig >= item.recycleDays) return true;
+      return false;
+    });
+
+    const targets = eligible.length > 0 ? eligible : forceRun ? this.evergreenItems.filter((i) => i.status === "active").slice(0, 1) : [];
+    const recycledItems: EvergreenItemRecord[] = [];
+    const queuedPosts: PublishPayload[] = [];
+
+    for (const item of targets.slice(0, 3)) {
+      let remixedTitle = `Auto-Pilot Remix: ${item.title}`;
+      let remixedContent = item.content;
+
+      try {
+        const { handleGeminiAction } = await import("./geminiServer");
+        const remix = (await handleGeminiAction("remixEvergreenPost", {
+          originalTitle: item.title,
+          originalContent: item.content,
+          originalPlatform: item.platform,
+          targetPlatform: item.platform,
+          recycleDays: item.recycleDays,
+          strategy: item.preferredStrategy,
+        })) as { remixedPost?: { title?: string; content?: string } } | null;
+
+        if (remix?.remixedPost?.content) {
+          remixedContent = remix.remixedPost.content;
+        }
+        if (remix?.remixedPost?.title) {
+          remixedTitle = remix.remixedPost.title;
+        }
+      } catch {
+        remixedContent = `Quick tactical reminder:\n\n${item.content}`;
+      }
+
+      const outcome = this.recycleEvergreenItem(item.id, {
+        title: remixedTitle,
+        content: remixedContent,
+        platform: item.platform,
+      });
+
+      if (outcome.item) recycledItems.push(outcome.item);
+      if (outcome.queuedPost) queuedPosts.push(outcome.queuedPost);
+    }
+
+    return {
+      recycledCount: queuedPosts.length,
+      recycledItems,
+      queuedPosts,
+    };
   }
 }
 

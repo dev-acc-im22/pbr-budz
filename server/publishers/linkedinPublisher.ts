@@ -150,12 +150,42 @@ export class LinkedInPublisher implements PlatformPublisher {
       const postId = ugcResponse.data.id || ugcResponse.headers["x-restli-id"] || "";
       const publishedUrl = postId ? `https://www.linkedin.com/feed/update/${postId}` : "https://www.linkedin.com/feed/";
 
+      let commentResult: { success: boolean; commentId?: string; error?: string } | undefined;
+      if (payload.firstComment && payload.firstComment.trim() && postId) {
+        try {
+          const commentRes = await axios.post(
+            `https://api.linkedin.com/v2/socialActions/${encodeURIComponent(postId)}/comments`,
+            {
+              actor: formattedAuthor,
+              message: {
+                text: payload.firstComment.trim(),
+              },
+            },
+            {
+              headers: {
+                Authorization: `Bearer ${token}`,
+                "X-Restli-Protocol-Version": "2.0.0",
+                "Content-Type": "application/json",
+              },
+              timeout: 10000,
+            }
+          );
+          commentResult = {
+            success: true,
+            commentId: commentRes.data?.id || commentRes.headers["x-restli-id"] || `li_comment_${Date.now()}`,
+          };
+        } catch (cErr: unknown) {
+          commentResult = { success: false, error: (cErr as Error).message };
+        }
+      }
+
       return {
         success: true,
         platform: "linkedin",
         platformPostId: postId,
         publishedUrl,
         isSimulated: false,
+        commentResult,
         timestamp: nowIso,
         details: {
           response: ugcResponse.data,

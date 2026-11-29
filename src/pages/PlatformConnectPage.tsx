@@ -30,7 +30,14 @@ import {
   Loader2,
   LogOut,
   AlertCircle,
+  RefreshCw,
 } from "lucide-react";
+import {
+  fetchOAuthStatus,
+  refreshPlatformOAuth,
+  type PlatformOAuthStatus,
+  type SocialPlatform,
+} from "@/services/growthService";
 import { toast } from "sonner";
 
 interface PlatformMeta {
@@ -159,7 +166,9 @@ const PlatformConnectPage: React.FC = () => {
 
   const [isConnecting, setIsConnecting] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
+  const [isRefreshingToken, setIsRefreshingToken] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [platformOAuthStatus, setPlatformOAuthStatus] = useState<PlatformOAuthStatus | null>(null);
   const [oauthSetupInfo, setOAuthSetupInfo] = useState<{
     requiredEnvVars: string[];
     devCallback: string;
@@ -177,9 +186,20 @@ const PlatformConnectPage: React.FC = () => {
     return () => unsub();
   }, []);
 
+  const loadOAuthStatus = async () => {
+    try {
+      const res = await fetchOAuthStatus();
+      const match = res.platforms.find((p) => p.platform === platformId) || null;
+      setPlatformOAuthStatus(match);
+    } catch {
+      // Ignore transient status fetch failure
+    }
+  };
+
   useEffect(() => {
     setAuthError(null);
     setOAuthSetupInfo(null);
+    void loadOAuthStatus();
   }, [platformId]);
 
   useEffect(() => {
@@ -257,11 +277,25 @@ const PlatformConnectPage: React.FC = () => {
     try {
       await disconnectPlatformAccount(platformId);
       await disconnectChannel(platformId);
+      await loadOAuthStatus();
       toast.info(`${meta.name} disconnected.`);
     } catch {
       toast.error(`Failed to disconnect ${meta.name}.`);
     } finally {
       setIsDisconnecting(false);
+    }
+  };
+
+  const handleRefreshToken = async () => {
+    setIsRefreshingToken(true);
+    try {
+      await refreshPlatformOAuth(platformId as SocialPlatform);
+      await loadOAuthStatus();
+      toast.success(`Refreshed ${meta.name} OAuth access token.`);
+    } catch (err) {
+      toast.error((err as Error).message || `Failed to refresh ${meta.name} token.`);
+    } finally {
+      setIsRefreshingToken(false);
     }
   };
 
@@ -341,7 +375,7 @@ const PlatformConnectPage: React.FC = () => {
                     <ArrowRight className="w-4 h-4" />
                   </button>
 
-                  <div className="flex items-center justify-center gap-4 pt-1 text-xs">
+                  <div className="flex flex-wrap items-center justify-center gap-3 pt-1 text-xs">
                     <button
                       type="button"
                       onClick={handleOfficialPlatformSignIn}
@@ -350,6 +384,22 @@ const PlatformConnectPage: React.FC = () => {
                     >
                       {isConnecting ? "Opening..." : `Switch ${meta.name} account`}
                     </button>
+                    {platformOAuthStatus?.hasRefreshToken && (
+                      <>
+                        <span className="text-border" aria-hidden="true">
+                          |
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleRefreshToken}
+                          disabled={isRefreshingToken}
+                          className="inline-flex items-center gap-1 font-medium text-[#5A54F9] hover:underline transition-colors cursor-pointer disabled:opacity-60"
+                        >
+                          <RefreshCw className={`w-3 h-3 ${isRefreshingToken ? "animate-spin" : ""}`} />
+                          <span>{isRefreshingToken ? "Refreshing..." : "Refresh Token"}</span>
+                        </button>
+                      </>
+                    )}
                     <span className="text-border" aria-hidden="true">
                       |
                     </span>
@@ -427,8 +477,33 @@ const PlatformConnectPage: React.FC = () => {
                         :
                       </p>
                       {oauthSetupInfo.devCallback && (
-                        <div className="font-mono text-[11px] bg-background border border-border rounded-lg p-2 break-all text-muted-foreground select-all">
-                          {oauthSetupInfo.devCallback}
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold text-muted-foreground uppercase">
+                            Dev OAuth Callback
+                          </div>
+                          <div className="font-mono text-[11px] bg-background border border-border rounded-lg p-2 break-all text-muted-foreground select-all">
+                            {oauthSetupInfo.devCallback}
+                          </div>
+                        </div>
+                      )}
+                      {oauthSetupInfo.sharedCallback && (
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold text-muted-foreground uppercase">
+                            Shared / Production OAuth Callback
+                          </div>
+                          <div className="font-mono text-[11px] bg-background border border-border rounded-lg p-2 break-all text-muted-foreground select-all">
+                            {oauthSetupInfo.sharedCallback}
+                          </div>
+                        </div>
+                      )}
+                      {platformOAuthStatus?.webhooks?.dev && (
+                        <div className="space-y-1.5">
+                          <div className="text-[10px] font-semibold text-muted-foreground uppercase">
+                            Real-Time Webhook URL
+                          </div>
+                          <div className="font-mono text-[11px] bg-background border border-border rounded-lg p-2 break-all text-muted-foreground select-all">
+                            {platformOAuthStatus.webhooks.dev}
+                          </div>
                         </div>
                       )}
                     </div>

@@ -26,6 +26,8 @@
       "firstCommentStatus": "posted"
     }
   ],
+  "pendingFirstComments": [],
+  "evergreenItems": [],
   "verifiedAccounts": {},
   "credentials": {
     "linkedin": {
@@ -125,6 +127,8 @@
     "smartScheduling": true,
     "emailDigest": false,
     "evergreenAutoQueue": true,
+    "defaultFirstCommentDelay": "Immediately",
+    "defaultAutoFirstComment": true,
     "timeSlots": [
       {
         "time": "08:15 AM",

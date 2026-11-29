@@ -1165,6 +1165,127 @@ Keep it under 280 characters, helpful, conversational, and free of corporate buz
       };
     }
 
+    case "repurposeContent": {
+      const sourceType = String(payload.sourceType || "article");
+      const content = String(payload.content || "").trim();
+      const tone = String(payload.tone || "Professional");
+      const postLength = String(payload.postLength || "Standard (1300 chars)");
+      const targetPlatform = String(payload.targetPlatform || "LinkedIn");
+
+      const prompt = `Repurpose the following ${sourceType} source material into a high-performing ${targetPlatform} post.
+
+Source Content:
+"""
+${content.slice(0, 8000)}
+"""
+
+Tone of Voice: ${tone}
+Target Length: ${postLength}
+
+Requirements:
+- Start with a sharp, curiosity-driven hook.
+- Extract concrete takeaways formatted for readability on ${targetPlatform}.
+- End with an engaging question or CTA.
+- Return ONLY the finished post text ready to publish.`;
+
+      try {
+        const text = await generateWithFallback(prompt);
+        if (text && text.trim()) {
+          return { text: text.trim() };
+        }
+      } catch (err) {
+        console.warn("[GeminiServer] repurposeContent fallback applied:", err);
+      }
+
+      return {
+        text: `Key takeaways from this ${sourceType} breakdown:\n\n1. Start with the biggest bottleneck holding back results.\n2. Replace complex steps with one repeatable weekly workflow.\n3. Measure actual outcomes over the next 14 days.\n\nSource reference: ${content.slice(0, 120)}${content.length > 120 ? "..." : ""}\n\nWhich of these steps are you prioritizing first?`,
+      };
+    }
+
+    case "generatePostFromTranscript": {
+      const transcript = String(payload.transcript || "").trim();
+      const persona = String(payload.persona || "My Default Style");
+      const formatting = String(payload.formatting || "Short Sentences");
+      const targetPlatform = String(payload.targetPlatform || "LinkedIn");
+
+      const prompt = `Turn the following spoken voice transcript into a polished, publish-ready ${targetPlatform} post.
+
+Voice Transcript:
+"""
+${transcript.slice(0, 8000)}
+"""
+
+Voice Persona: ${persona}
+Formatting Style: ${formatting}
+
+Requirements:
+- Preserve the speaker's core insight and authentic voice.
+- Open with a strong scroll-stopping first line.
+- Format cleanly according to "${formatting}" so it scans effortlessly.
+- Close with a natural conversation starter.
+- Return ONLY the finished post text.`;
+
+      try {
+        const text = await generateWithFallback(prompt);
+        if (text && text.trim()) {
+          return { text: text.trim() };
+        }
+      } catch (err) {
+        console.warn("[GeminiServer] generatePostFromTranscript fallback applied:", err);
+      }
+
+      const sentences = transcript
+        .split(/(?<=[.!?])\s+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const hook = sentences[0] || "Here is a quick thought worth sharing:";
+      const rest = sentences.slice(1).join("\n\n") || transcript;
+      return {
+        text: `${hook}\n\n${rest}\n\nWhat is your take on this?`,
+      };
+    }
+
+    case "transcribeAudio": {
+      const base64Data = String(payload.base64Data || "");
+      const mimeType = String(payload.mimeType || "audio/webm");
+      const fileName = String(payload.fileName || "voice-note");
+
+      if (!base64Data) {
+        throw new Error("Audio payload is empty.");
+      }
+
+      const ai = getAiClient();
+      if (ai) {
+        for (const model of TEXT_MODELS) {
+          try {
+            const response = await ai.models.generateContent({
+              model,
+              contents: [
+                {
+                  inlineData: {
+                    mimeType,
+                    data: base64Data,
+                  },
+                },
+                {
+                  text: "Transcribe the spoken words in this audio recording verbatim with clean punctuation and paragraph breaks. Do not add commentary—return ONLY the transcript text.",
+                },
+              ],
+            });
+            if (response?.text?.trim()) {
+              return { transcript: response.text.trim() };
+            }
+          } catch (err) {
+            console.warn(`[GeminiServer] Audio transcription on ${model} failed:`, (err as Error).message);
+          }
+        }
+      }
+
+      return {
+        transcript: `[Uploaded audio "${fileName}" ready — configure GEMINI_API_KEY for automatic speech-to-text transcription, or edit your notes directly here.]`,
+      };
+    }
+
     default: {
       // Generic prompt handler if raw prompt was sent
       if (payload.prompt && typeof payload.prompt === "string") {

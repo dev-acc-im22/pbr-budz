@@ -1,273 +1,521 @@
+import React, { useEffect, useState } from "react";
+import {
+  ArrowRight,
+  Copy,
+  FolderOpen,
+  Layout,
+  Loader2,
+  Plus,
+  Sparkles,
+  Trash2,
+} from "lucide-react";
+import { toast } from "sonner";
 import Navbar from "@/components/Navbar";
 import Footer from "@/components/Footer";
-import { Layout, ArrowRight, Download, Share2, Plus, Type, Image as ImageIcon, Palette, LayoutTemplate, Settings, ChevronLeft, ChevronRight, Loader2 } from "lucide-react";
-import { useState } from "react";
+import { useAuth } from "@/contexts/AuthContext";
 import { generateCarouselContent } from "@/services/geminiService";
+import { GuidedScheduleModal } from "@/components/scheduling/GuidedScheduleModal";
+import { CarouselStudioEditor } from "@/components/carousel/CarouselStudioEditor";
+import { SlideCanvasCard } from "@/components/carousel/SlideCanvasCard";
+import {
+  COLOR_PALETTES,
+  CarouselDeck,
+  CarouselSlide,
+  CarouselTemplate,
+  STARTER_TEMPLATES,
+  createBlankDeck,
+  createDeckId,
+  createEmojiItemId,
+  createSlideId,
+  deleteSavedDeck,
+  loadSavedDecks,
+  upsertSavedDeck,
+} from "@/components/carousel/carouselTypes";
 
-const CarouselMaker = () => {
-  const [activeTab, setActiveTab] = useState("templates");
-  const [currentSlide, setCurrentSlide] = useState(0);
-  const [topic, setTopic] = useState("");
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [carouselContent, setCarouselContent] = useState<Record<string, unknown>[]>([]);
+type TemplateCategoryFilter = "All" | CarouselTemplate["category"];
 
-  const templates = [
-    { title: "HOW TO WRITE HOOK THAT DON'T SUCK", color: "bg-[#1e1b4b]", accent: "bg-blue-500", author: "Jan Sinczer", tags: ["Copywriting", "Hooks"] },
-    { title: "18 PRINCIPLES FOR THE 'PERFECT' LINKEDIN POST", color: "bg-[#1f2937]", accent: "bg-green-500", author: "Kari Rasmussen", tags: ["Strategy", "Listicle"] },
-    { title: "CONTENT PLAN STRATEGY", color: "bg-[#4f46e5]", accent: "bg-[#5A54F9]", author: "LOKI BRIGHT", tags: ["Planning", "Guide"] },
-    { title: "5 WAYS TO GROW YOUR AUDIENCE", color: "bg-amber-900", accent: "bg-amber-500", author: "Alex Morgan", tags: ["Growth", "Tips"] },
-    { title: "THE ANATOMY OF A VIRAL POST", color: "bg-slate-900", accent: "bg-rose-500", author: "Sarah Jenkins", tags: ["Analysis", "Viral"] },
-    { title: "MY $10K/MONTH TECH STACK", color: "bg-teal-900", accent: "bg-teal-400", author: "David Chen", tags: ["Tools", "Business"] },
-  ];
+const TEMPLATE_CATEGORIES: TemplateCategoryFilter[] = [
+  "All",
+  "Metrics",
+  "Editorial",
+  "Technical",
+  "Operations",
+  "Brand",
+  "Copywriting",
+];
 
-  const handleGenerate = async () => {
-    if (!topic) return;
-    setIsGenerating(true);
+const CarouselMaker: React.FC = () => {
+  const { user } = useAuth();
+  const [viewMode, setViewMode] = useState<"hub" | "studio">("hub");
+  const [activeDeck, setActiveDeck] = useState<CarouselDeck | null>(null);
+  const [savedDecks, setSavedDecks] = useState<CarouselDeck[]>(() => loadSavedDecks());
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
+  // Quick AI start on Hub
+  const [quickTopic, setQuickTopic] = useState("");
+  const [isGeneratingStarter, setIsGeneratingStarter] = useState(false);
+
+  // Guided Scheduling Modal state
+  const [isScheduleOpen, setIsScheduleOpen] = useState(false);
+  const [selectedCategory, setSelectedCategory] = useState<TemplateCategoryFilter>("All");
+
+  const defaultAuthorName = user?.name || "Alex Morgan";
+  const defaultAuthorHandle = `@${(user?.name || "alexmorgan")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "") || "creator"}`;
+
+  useEffect(() => {
+    setSavedDecks(loadSavedDecks());
+  }, []);
+
+  const openDeckInStudio = (deck: CarouselDeck, unsaved = false) => {
+    setActiveDeck(deck);
+    setHasUnsavedChanges(unsaved);
+    setViewMode("studio");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleCreateNewCarousel = () => {
+    const freshDeck = createBlankDeck(defaultAuthorName, defaultAuthorHandle);
+    openDeckInStudio(freshDeck, true);
+  };
+
+  const handleUseTemplate = (template: CarouselTemplate) => {
+    const clonedDeck: CarouselDeck = {
+      ...template.deck,
+      id: createDeckId(),
+      updatedAt: new Date().toISOString(),
+      author: {
+        ...template.deck.author,
+        name: user?.name || template.deck.author.name,
+        handle: user?.name ? defaultAuthorHandle : template.deck.author.handle,
+      },
+      slides: template.deck.slides.map((s) => ({
+        ...s,
+        id: createSlideId(),
+        overlay: { ...s.overlay },
+        emojis: s.emojis
+          ? s.emojis.map((em) => ({ ...em, id: createEmojiItemId() }))
+          : [],
+        bullets: s.bullets ? [...s.bullets] : undefined,
+      })),
+    };
+    openDeckInStudio(clonedDeck, true);
+  };
+
+  const handleQuickGenerateAndOpen = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleanTopic = quickTopic.trim();
+    if (!cleanTopic) {
+      toast.error("Enter a topic to generate a carousel.");
+      return;
+    }
+
+    setIsGeneratingStarter(true);
     try {
-      const content = await generateCarouselContent(topic, 5);
-      setCarouselContent(content);
-      setActiveTab("editor");
-      setCurrentSlide(0);
-    } catch (error) {
-      console.error("Failed to generate carousel:", error);
+      const result = await generateCarouselContent(cleanTopic);
+      const rawSlides = Array.isArray(result?.slides) ? result.slides : [];
+      const palette = COLOR_PALETTES[0];
+
+      const slides: CarouselSlide[] =
+        rawSlides.length > 0
+          ? rawSlides.map((item: { title?: string; content?: string }, idx: number) => {
+              const isFirst = idx === 0;
+              const isLast = idx === rawSlides.length - 1;
+              return {
+                id: createSlideId(),
+                layout: isFirst ? "cover" : isLast ? "cta" : "content",
+                eyebrow: isFirst
+                  ? "CAROUSEL GUIDE"
+                  : isLast
+                  ? "WRAP UP"
+                  : `POINT ${String(idx).padStart(2, "0")}`,
+                title: String(item.title || `Slide ${idx + 1}`),
+                body: String(item.content || ""),
+                emojiBadge: "",
+                emojis: isFirst
+                  ? [{ id: createEmojiItemId(), emoji: "🚀", x: 80, y: 22, size: 44 }]
+                  : [],
+                backgroundColor: palette.backgroundColor,
+                backgroundGradientTo: palette.backgroundGradientTo,
+                textColor: palette.textColor,
+                accentColor: palette.accentColor,
+                imagePlacement: "card",
+                overlay: {
+                  enabled: false,
+                  style: "gradient-bottom",
+                  color: palette.overlayColor,
+                  opacity: 55,
+                },
+                textAlign: isLast ? "center" : "left",
+                showAuthor: true,
+              };
+            })
+          : createBlankDeck(defaultAuthorName, defaultAuthorHandle).slides;
+
+      const generatedDeck: CarouselDeck = {
+        id: createDeckId(),
+        title: cleanTopic.slice(0, 64),
+        aspect: "4:5",
+        headingFont: "Montserrat",
+        bodyFont: "Plus Jakarta Sans",
+        fontScale: "standard",
+        showSlideNumbers: true,
+        showSwipeHint: true,
+        author: {
+          name: defaultAuthorName,
+          handle: defaultAuthorHandle,
+          showHandle: true,
+          showAvatar: true,
+        },
+        slides,
+        updatedAt: new Date().toISOString(),
+      };
+
+      setQuickTopic("");
+      openDeckInStudio(generatedDeck, true);
+      toast.success(`Created ${slides.length} slides — customize them in Studio`);
+    } catch (err) {
+      console.error("Failed to generate carousel:", err);
+      toast.error("Could not generate slides right now.");
     } finally {
-      setIsGenerating(false);
+      setIsGeneratingStarter(false);
     }
   };
 
+  const handleSaveCurrentDeck = () => {
+    if (!activeDeck) return;
+    const updated = upsertSavedDeck(activeDeck);
+    setSavedDecks(updated);
+    setHasUnsavedChanges(false);
+    toast.success(`Saved "${activeDeck.title || "Untitled Carousel"}"`);
+  };
+
+  const handleDuplicateSavedDeck = (deck: CarouselDeck) => {
+    const duplicate: CarouselDeck = {
+      ...deck,
+      id: createDeckId(),
+      title: `${deck.title} (Copy)`,
+      updatedAt: new Date().toISOString(),
+      slides: deck.slides.map((s) => ({
+        ...s,
+        id: createSlideId(),
+        overlay: { ...s.overlay },
+        emojis: s.emojis
+          ? s.emojis.map((em) => ({ ...em, id: createEmojiItemId() }))
+          : [],
+        bullets: s.bullets ? [...s.bullets] : undefined,
+      })),
+    };
+    const updated = upsertSavedDeck(duplicate);
+    setSavedDecks(updated);
+    toast.success("Carousel duplicated");
+  };
+
+  const handleDeleteSavedDeck = (deckId: string) => {
+    const updated = deleteSavedDeck(deckId);
+    setSavedDecks(updated);
+    toast.success("Carousel deleted");
+  };
+
+  const handleBackToHub = () => {
+    if (activeDeck && hasUnsavedChanges) {
+      const updated = upsertSavedDeck(activeDeck);
+      setSavedDecks(updated);
+      setHasUnsavedChanges(false);
+      toast.success("Auto-saved your carousel before returning");
+    }
+    setViewMode("hub");
+  };
+
+  const scheduleContentPreview = activeDeck
+    ? [
+        `${activeDeck.title}`,
+        "",
+        ...activeDeck.slides.map(
+          (s, idx) => `${idx + 1}. ${s.title}${s.body ? ` — ${s.body}` : ""}`
+        ),
+        activeDeck.author.handle ? `\nCreated by ${activeDeck.author.handle}` : "",
+      ]
+        .filter(Boolean)
+        .join("\n")
+    : "";
+
+  // SCREEN 2: Dedicated Canva.com-Style Studio
+  if (viewMode === "studio" && activeDeck) {
+    return (
+      <div className="min-h-screen bg-background flex flex-col">
+        <Navbar />
+        <div className="pt-[61px] flex-1 flex flex-col">
+          <CarouselStudioEditor
+            deck={activeDeck}
+            onChangeDeck={(updater) => {
+              setActiveDeck((prev) => (prev ? updater(prev) : prev));
+              setHasUnsavedChanges(true);
+            }}
+            onSaveDeck={handleSaveCurrentDeck}
+            onBackToHub={handleBackToHub}
+            onScheduleDeck={() => setIsScheduleOpen(true)}
+            hasUnsavedChanges={hasUnsavedChanges}
+          />
+        </div>
+
+        <GuidedScheduleModal
+          isOpen={isScheduleOpen}
+          onClose={() => setIsScheduleOpen(false)}
+          initialPlatform="linkedin"
+          initialTitle={activeDeck.title}
+          initialContent={scheduleContentPreview}
+          initialStep={2}
+        />
+      </div>
+    );
+  }
+
+  // SCREEN 1: Clean, Easy-to-Use Carousel Hub
   return (
     <div className="min-h-screen bg-background flex flex-col">
       <Navbar />
-      <main className="flex-1 container mx-auto px-4 py-24 max-w-7xl flex gap-8">
-        
-        {/* Sidebar */}
-        <aside className="w-72 shrink-0 hidden lg:flex flex-col gap-6">
-          <div className="bg-card border border-border/50 rounded-xl p-4">
-            <h3 className="font-bold text-sm mb-4 text-muted-foreground uppercase tracking-wider">Design Tools</h3>
-            <nav className="space-y-2">
-              <button 
-                onClick={() => setActiveTab("templates")}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'templates' ? 'bg-[#5A54F9] text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
-              >
-                <LayoutTemplate className="w-4 h-4 shrink-0" /> <span className="truncate">Templates</span>
-              </button>
-              <button 
-                onClick={() => setActiveTab("colors")}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'colors' ? 'bg-[#5A54F9] text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
-              >
-                <Palette className="w-4 h-4 shrink-0" /> <span className="truncate">Brand Colors</span>
-              </button>
-              <button 
-                onClick={() => setActiveTab("typography")}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'typography' ? 'bg-[#5A54F9] text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
-              >
-                <Type className="w-4 h-4 shrink-0" /> <span className="truncate">Typography</span>
-              </button>
-              <button 
-                onClick={() => setActiveTab("assets")}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'assets' ? 'bg-[#5A54F9] text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
-              >
-                <ImageIcon className="w-4 h-4 shrink-0" /> <span className="truncate">Assets</span>
-              </button>
-              <button 
-                onClick={() => setActiveTab("settings")}
-                className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg font-medium text-sm transition-colors whitespace-nowrap ${activeTab === 'settings' ? 'bg-[#5A54F9] text-white font-bold shadow-md border border-transparent' : 'bg-transparent text-muted-foreground hover:bg-secondary hover:text-foreground border border-transparent'}`}
-              >
-                <Settings className="w-4 h-4 shrink-0" /> <span className="truncate">Settings</span>
-              </button>
-            </nav>
-          </div>
 
-          <div className="bg-card border border-border/50 rounded-xl p-4 flex-1">
-            <h3 className="font-bold text-sm mb-4 text-muted-foreground uppercase tracking-wider">Generate</h3>
-            <div className="space-y-4">
-              <textarea 
-                value={topic}
-                onChange={(e) => setTopic(e.target.value)}
-                placeholder="Paste text, URL, or topic here to auto-generate a carousel..."
-                className="w-full bg-background border border-border/50 rounded-lg p-3 text-sm focus:outline-none focus:ring-2 focus:ring-[#5A54F9]/50 resize-none min-h-[120px]"
-              ></textarea>
-              <button 
-                onClick={handleGenerate}
-                disabled={!topic || isGenerating}
-                className="w-full bg-[#5A54F9] text-white py-2 rounded-lg font-bold text-sm hover:bg-[#5A54F9]/90 transition-colors shadow-md shadow-[#5A54F9]/20 disabled:opacity-50 flex items-center justify-center gap-2"
-              >
-                {isGenerating ? <Loader2 className="w-4 h-4 animate-spin" /> : null}
-                {isGenerating ? "Generating..." : "Auto-Generate"}
-              </button>
-            </div>
-          </div>
-        </aside>
-
-        {/* Main Content */}
-        <div className="flex-1 flex flex-col gap-6">
-          <div className="mb-4 flex items-center justify-between">
-            <div>
-              <h1 className="font-heading font-bold text-3xl md:text-4xl mb-2 flex items-center gap-3">
-                <div className="w-10 h-10 bg-[#5A54F9]/10 text-[#5A54F9] rounded-xl flex items-center justify-center">
-                  <Layout className="w-5 h-5" />
-                </div>
-                Carousel Maker
+      <main className="flex-1 container mx-auto px-4 pt-24 pb-16 max-w-6xl space-y-12">
+        {/* Clean Hero + Primary "Create New Carousel" CTA */}
+        <section className="rounded-2xl border border-border bg-card p-6 md:p-8 flex flex-col gap-6">
+          <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-5">
+            <div className="space-y-2 max-w-2xl">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#5A54F9]">
+                <Layout className="w-4 h-4" />
+                <span>Carousel Studio</span>
+              </div>
+              <h1 className="font-heading font-bold text-3xl md:text-4xl text-foreground tracking-tight">
+                Create scroll-stopping carousels in minutes
               </h1>
-              <p className="text-muted-foreground">Design high-performing LinkedIn carousel posts in seconds.</p>
+              <p className="text-sm md:text-base text-muted-foreground">
+                Start from a blank canvas, customize any starter template, upload photos with contrast overlays, choose fonts, add emojis & your @handle, and export multi-page PDFs.
+              </p>
             </div>
-            <div className="flex gap-3">
-              <button className="px-4 py-2 border border-border rounded-lg font-bold text-sm hover:bg-muted transition-colors flex items-center gap-2">
-                <Share2 className="w-4 h-4" /> Share
-              </button>
-              <button className="px-4 py-2 bg-primary text-primary-foreground rounded-lg font-bold text-sm hover:bg-primary/90 transition-colors flex items-center gap-2 shadow-lg shadow-primary/20">
-                <Download className="w-4 h-4" /> Export PDF
-              </button>
+
+            <button
+              type="button"
+              onClick={handleCreateNewCarousel}
+              className="inline-flex items-center justify-center gap-2 px-6 py-3.5 rounded-xl bg-[#5A54F9] hover:bg-[#5A54F9]/90 text-white font-bold text-sm shadow-md shadow-[#5A54F9]/20 transition-all whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Create New Carousel</span>
+            </button>
+          </div>
+
+          {/* Simple AI Quick-Start Bar */}
+          <form
+            onSubmit={handleQuickGenerateAndOpen}
+            className="pt-5 border-t border-border flex flex-col sm:flex-row gap-3"
+          >
+            <div className="relative flex-1">
+              <Sparkles className="w-4 h-4 text-[#5A54F9] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={quickTopic}
+                onChange={(e) => setQuickTopic(e.target.value)}
+                placeholder="Or enter a topic (e.g. '5 mistakes in B2B onboarding') to draft slides in Studio..."
+                className="w-full h-11 pl-10 pr-4 rounded-xl bg-background border border-border text-sm focus:outline-none focus:ring-2 focus:ring-[#5A54F9]/40"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={isGeneratingStarter || !quickTopic.trim()}
+              className="h-11 px-5 rounded-xl border border-border bg-background hover:bg-muted font-semibold text-sm text-foreground inline-flex items-center justify-center gap-2 transition-colors disabled:opacity-50 whitespace-nowrap shrink-0"
+            >
+              {isGeneratingStarter ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>Drafting Slides...</span>
+                </>
+              ) : (
+                <>
+                  <span>Draft with AI</span>
+                  <ArrowRight className="w-4 h-4" />
+                </>
+              )}
+            </button>
+          </form>
+        </section>
+
+        {/* Starter Templates Grid */}
+        <section className="space-y-5">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div>
+              <h2 className="font-heading font-bold text-xl text-foreground">
+                Starter Templates
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Choose a distinct layout style to customize directly in the Studio editor.
+              </p>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {TEMPLATE_CATEGORIES.map((category) => (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => setSelectedCategory(category)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                    selectedCategory === category
+                      ? "bg-[#5A54F9] text-white"
+                      : "bg-card border border-border text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {category}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="bg-card border border-border/50 rounded-xl p-6 flex-1 flex flex-col shadow-sm">
-            <div className="flex gap-6 mb-8 border-b border-border pb-2">
-              <button 
-                onClick={() => setActiveTab("templates")}
-                className={`text-sm font-bold pb-2 -mb-[9px] transition-colors ${activeTab === 'templates' ? 'text-[#5A54F9] border-b-2 border-[#5A54F9]' : 'text-muted-foreground hover:text-foreground'}`}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {STARTER_TEMPLATES.filter(
+              (tpl) => selectedCategory === "All" || tpl.category === selectedCategory
+            ).map((template) => (
+              <div
+                key={template.id}
+                className="group rounded-xl border border-border bg-card overflow-hidden flex flex-col hover:border-[#5A54F9]/60 transition-colors"
               >
-                Templates Gallery
-              </button>
-              <button 
-                onClick={() => setActiveTab("editor")}
-                className={`text-sm font-bold pb-2 -mb-[9px] transition-colors ${activeTab === 'editor' ? 'text-[#5A54F9] border-b-2 border-[#5A54F9]' : 'text-muted-foreground hover:text-foreground'}`}
-              >
-                Editor
-              </button>
-              <button className="text-sm font-medium text-muted-foreground hover:text-foreground">Saved Designs</button>
-            </div>
+                <div
+                  onClick={() => handleUseTemplate(template)}
+                  className="bg-muted/40 p-4 flex items-center justify-center cursor-pointer relative"
+                >
+                  <div className="rounded-lg overflow-hidden shadow-md transition-transform duration-200 group-hover:scale-[1.02]">
+                    <SlideCanvasCard
+                      deck={{
+                        ...template.deck,
+                        id: template.id,
+                        updatedAt: "",
+                      }}
+                      slide={template.deck.slides[0]}
+                      slideIndex={0}
+                      widthPx={205}
+                    />
+                  </div>
+                </div>
 
-            {activeTab === 'templates' ? (
-              <div className="grid grid-cols-2 md:grid-cols-3 gap-6 overflow-y-auto pr-2 pb-4">
-                {templates.map((template, i) => (
-                  <div key={i} className="group relative">
-                    <div className={`aspect-[3/4] ${template.color} rounded-xl p-5 flex flex-col justify-between relative overflow-hidden cursor-pointer shadow-md transition-all duration-300 group-hover:shadow-xl group-hover:-translate-y-1`}>
-                      <div className={`absolute top-0 left-0 w-full h-1.5 ${template.accent}`}></div>
-                      
-                      <div className="flex justify-between items-start">
-                        <div className="flex gap-1">
-                          {template.tags.map(tag => (
-                            <span key={tag} className="text-[9px] uppercase tracking-wider font-bold bg-white/10 text-white/90 px-2 py-0.5 rounded-sm">
-                              {tag}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="text-xl md:text-2xl font-black text-white leading-[1.1] mt-auto mb-8 uppercase tracking-tight">
-                        {template.title}
-                      </div>
-                      
-                      <div className="flex justify-between items-center mt-auto pt-4 border-t border-white/10">
-                        <div className="flex items-center gap-2">
-                          <div className="w-6 h-6 rounded-full bg-white/20 flex items-center justify-center text-[10px] font-bold text-white">
-                            {template.author.charAt(0)}
-                          </div>
-                          <span className="text-xs font-medium text-white/90">{template.author}</span>
-                        </div>
-                        <div className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center group-hover:bg-white/20 transition-colors">
-                          <ArrowRight className="w-4 h-4 text-white" />
-                        </div>
-                      </div>
+                <div className="p-4 flex-1 flex flex-col justify-between gap-3 border-t border-border">
+                  <div>
+                    <div className="text-xs font-medium text-muted-foreground">
+                      {template.category} · {template.deck.slides.length} slides · {template.deck.aspect}
                     </div>
-                    
-                    {/* Hover Actions */}
-                    <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity rounded-xl flex items-center justify-center gap-3 backdrop-blur-sm">
-                      <button 
-                        onClick={() => setActiveTab("editor")}
-                        className="bg-white text-black px-4 py-2 rounded-lg font-bold text-sm hover:bg-gray-100 transition-colors"
+                    <h3 className="font-bold text-sm text-foreground mt-1">
+                      {template.name}
+                    </h3>
+                    <p className="text-xs text-muted-foreground mt-1 line-clamp-2">
+                      {template.description}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleUseTemplate(template)}
+                    className="w-full py-2 rounded-lg bg-background border border-border hover:bg-[#5A54F9] hover:text-white hover:border-[#5A54F9] text-xs font-semibold transition-colors"
+                  >
+                    Customize Template
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+
+        {/* Saved Carousels Section */}
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <div>
+              <h2 className="font-heading font-bold text-xl text-foreground">
+                Saved Designs
+              </h2>
+              <p className="text-sm text-muted-foreground">
+                Re-open any saved carousel to keep editing or export an updated PDF.
+              </p>
+            </div>
+            <span className="text-xs font-semibold text-muted-foreground tabular-nums">
+              {savedDecks.length} {savedDecks.length === 1 ? "design" : "designs"}
+            </span>
+          </div>
+
+          {savedDecks.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-border bg-card/50 p-8 text-center space-y-3">
+              <div className="w-10 h-10 rounded-full bg-muted mx-auto flex items-center justify-center text-muted-foreground">
+                <FolderOpen className="w-5 h-5" />
+              </div>
+              <div className="text-sm font-semibold text-foreground">
+                No saved carousels yet
+              </div>
+              <p className="text-xs text-muted-foreground max-w-md mx-auto">
+                Click "Create New Carousel" above, customize your slides, and hit Save in the Studio to keep your designs here.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+              {savedDecks.map((deck) => (
+                <div
+                  key={deck.id}
+                  className="rounded-xl border border-border bg-card overflow-hidden flex flex-col hover:border-[#5A54F9]/50 transition-colors"
+                >
+                  <div
+                    onClick={() => openDeckInStudio(deck, false)}
+                    className="bg-muted/40 p-4 flex items-center justify-center cursor-pointer"
+                  >
+                    <div className="rounded-lg overflow-hidden shadow-md">
+                      {deck.slides[0] && (
+                        <SlideCanvasCard
+                          deck={deck}
+                          slide={deck.slides[0]}
+                          slideIndex={0}
+                          widthPx={195}
+                        />
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="p-4 border-t border-border flex-1 flex flex-col justify-between gap-3">
+                    <div>
+                      <div className="text-xs text-muted-foreground tabular-nums">
+                        {deck.slides.length} slides · {deck.aspect} ·{" "}
+                        {new Date(deck.updatedAt).toLocaleDateString()}
+                      </div>
+                      <h3 className="font-bold text-sm text-foreground mt-1 truncate">
+                        {deck.title || "Untitled Carousel"}
+                      </h3>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => openDeckInStudio(deck, false)}
+                        className="flex-1 py-1.5 px-3 rounded-lg bg-[#5A54F9] text-white text-xs font-semibold hover:bg-[#5A54F9]/90 transition-colors"
                       >
-                        Use Template
+                        Open
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDuplicateSavedDeck(deck)}
+                        aria-label="Duplicate saved carousel"
+                        className="p-1.5 rounded-lg border border-border hover:bg-muted transition-colors"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteSavedDeck(deck.id)}
+                        aria-label="Delete saved carousel"
+                        className="p-1.5 rounded-lg border border-border text-rose-500 hover:bg-rose-500/10 transition-colors"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   </div>
-                ))}
-                
-                {/* Create Blank */}
-                <div 
-                  onClick={() => setActiveTab("editor")}
-                  className="aspect-[3/4] border-2 border-dashed border-border/50 rounded-xl p-5 flex flex-col items-center justify-center cursor-pointer hover:border-[#5A54F9]/50 hover:bg-[#5A54F9]/5 transition-colors group"
-                >
-                  <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center mb-4 group-hover:bg-[#5A54F9]/20 group-hover:text-[#5A54F9] transition-colors">
-                    <Plus className="w-6 h-6" />
-                  </div>
-                  <h3 className="font-bold text-lg">Blank Canvas</h3>
-                  <p className="text-sm text-muted-foreground text-center mt-2">Start from scratch</p>
                 </div>
-              </div>
-            ) : (
-              <div className="flex-1 flex flex-col">
-                {/* Editor Area */}
-                <div className="flex-1 bg-muted/30 rounded-xl border border-border/50 flex items-center justify-center p-8 relative overflow-hidden">
-                  
-                  {/* Slide Navigation */}
-                  <button 
-                    onClick={() => setCurrentSlide(Math.max(0, currentSlide - 1))}
-                    disabled={currentSlide === 0}
-                    className="absolute left-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-background border border-border shadow-md flex items-center justify-center hover:bg-muted disabled:opacity-50 transition-colors z-10"
-                  >
-                    <ChevronLeft className="w-5 h-5" />
-                  </button>
-                  
-                  {/* The Canvas */}
-                  <div className="aspect-[4/5] h-full max-h-[600px] bg-[#1e1b4b] rounded-xl shadow-2xl relative overflow-hidden flex flex-col justify-between p-8 group">
-                    <div className="absolute top-0 left-0 w-full h-2 bg-blue-500"></div>
-                    
-                    <div className="flex justify-between items-start">
-                      <span className="text-xs uppercase tracking-wider font-bold bg-white/10 text-white/90 px-3 py-1 rounded-sm">
-                        Slide {currentSlide + 1}
-                      </span>
-                    </div>
-
-                    <div className="text-4xl font-black text-white leading-[1.1] mt-auto mb-12 uppercase tracking-tight relative group-hover:ring-2 ring-white/20 rounded p-2 -mx-2 cursor-text">
-                      {carouselContent.length > 0 ? carouselContent[currentSlide]?.content : "HOW TO WRITE HOOK THAT DON'T SUCK"}
-                    </div>
-                    
-                    <div className="flex justify-between items-center mt-auto pt-6 border-t border-white/10">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center text-xs font-bold text-white">
-                          JS
-                        </div>
-                        <span className="text-sm font-bold text-white/90">Jan Sinczer</span>
-                      </div>
-                      <div className="w-10 h-10 rounded-full bg-white/10 flex items-center justify-center">
-                        <ArrowRight className="w-5 h-5 text-white" />
-                      </div>
-                    </div>
-                  </div>
-
-                  <button 
-                    onClick={() => setCurrentSlide(Math.min((carouselContent.length || 6) - 1, currentSlide + 1))}
-                    disabled={currentSlide === (carouselContent.length || 6) - 1}
-                    className="absolute right-4 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-background border border-border shadow-md flex items-center justify-center hover:bg-muted disabled:opacity-50 transition-colors z-10"
-                  >
-                    <ChevronRight className="w-5 h-5" />
-                  </button>
-                </div>
-
-                {/* Slide Thumbnails */}
-                <div className="mt-6 flex gap-4 overflow-x-auto pb-2">
-                  {(carouselContent.length > 0 ? carouselContent : [0, 1, 2, 3, 4, 5]).map((slide, idx) => (
-                    <div 
-                      key={idx}
-                      onClick={() => setCurrentSlide(idx)}
-                      className={`w-24 aspect-[4/5] rounded-lg cursor-pointer transition-all border-2 flex-shrink-0 ${currentSlide === idx ? 'border-[#5A54F9] scale-105 shadow-md' : 'border-border/50 hover:border-[#5A54F9]/50 bg-muted/50'}`}
-                    >
-                      <div className="w-full h-full bg-[#1e1b4b] rounded-md opacity-80 flex items-center justify-center text-white/50 font-bold text-xs">
-                        {idx + 1}
-                      </div>
-                    </div>
-                  ))}
-                  <div className="w-24 aspect-[4/5] rounded-lg border-2 border-dashed border-border/50 flex items-center justify-center cursor-pointer hover:border-[#5A54F9]/50 hover:bg-[#5A54F9]/5 transition-colors flex-shrink-0">
-                    <Plus className="w-6 h-6 text-muted-foreground" />
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
+              ))}
+            </div>
+          )}
+        </section>
       </main>
+
       <Footer />
     </div>
   );

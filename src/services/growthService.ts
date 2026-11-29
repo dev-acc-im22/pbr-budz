@@ -171,6 +171,9 @@ export interface InboxReply {
   senderLabel: string;
   text: string;
   sentAt: string;
+  deliveryMode?: "live_api" | "sandbox";
+  externalReplyId?: string;
+  deliveryError?: string;
 }
 
 export interface InboxThread {
@@ -185,6 +188,9 @@ export interface InboxThread {
   status: "unread" | "replied" | "auto_replied" | "resolved";
   triggeredRuleName?: string;
   replies: InboxReply[];
+  source?: "webhook" | "manual_test" | "seed";
+  externalThreadId?: string;
+  externalActorId?: string;
 }
 
 export interface AutoDmRule {
@@ -211,12 +217,69 @@ export interface AutoDmLog {
   keywordMatched: string;
   dmSent: string;
   timestamp: string;
+  deliveryMode?: "live_api" | "sandbox";
+  deliveryError?: string;
 }
 
+export type GrowthEventType =
+  | "connected"
+  | "inbox_updated"
+  | "automations_updated"
+  | "webhook_received"
+  | "post_status_updated"
+  | "settings_updated"
+  | string;
+
 export interface GrowthEventMessage {
-  type: string;
+  type: GrowthEventType;
   timestamp: string;
   payload?: unknown;
+}
+
+export interface WebhookEndpointInfo {
+  platform: SocialPlatform;
+  devUrl: string;
+  sharedUrl: string;
+  liveApiConnected: boolean;
+}
+
+export interface WebhookEventLog {
+  id: string;
+  platform: SocialPlatform;
+  senderHandle: string;
+  interactionType: "comment" | "dm" | "mention";
+  verifiedBySecret: boolean;
+  triggeredAutoDm: boolean;
+  deliveryMode?: "live_api" | "sandbox";
+  receivedAt: string;
+}
+
+export interface WebhooksConfigResponse {
+  endpoints: WebhookEndpointInfo[];
+  verifyTokenHint: string;
+  recentEvents: WebhookEventLog[];
+}
+
+export interface PlatformOAuthStatus {
+  platform: SocialPlatform;
+  oauthConfigured: boolean;
+  requiredEnvVars: string[];
+  liveTokenActive: boolean;
+  hasRefreshToken: boolean;
+  expiresAt: string | null;
+  callbacks: {
+    dev: string;
+    shared: string;
+  };
+  webhooks: {
+    dev: string;
+    shared: string;
+  };
+}
+
+export interface OAuthStatusResponse {
+  platforms: PlatformOAuthStatus[];
+  verifyTokenConfigured: boolean;
 }
 
 async function apiJson<T>(url: string, init?: RequestInit): Promise<T> {
@@ -436,6 +499,11 @@ export const createTrackedLink = (payload: {
     body: JSON.stringify(payload),
   });
 
+export const simulateLinkClick = (code: string) =>
+  apiJson<{ success: boolean; link: TrackedLink }>(`/api/links/${encodeURIComponent(code)}/simulate-click`, {
+    method: "POST",
+  });
+
 export const recordLinkConversion = (code: string) =>
   apiJson<{ success: boolean; link: TrackedLink }>(`/api/links/${code}/conversion`, { method: "POST" });
 
@@ -457,6 +525,12 @@ export const sendInboxReply = (threadId: string, text: string, senderLabel?: str
   apiJson<{ success: boolean; thread: InboxThread }>(`/api/inbox/${threadId}/reply`, {
     method: "POST",
     body: JSON.stringify({ text, senderLabel }),
+  });
+
+export const updateInboxThreadStatus = (threadId: string, status: InboxThread["status"]) =>
+  apiJson<{ success: boolean; thread: InboxThread }>(`/api/inbox/${threadId}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
   });
 
 export const draftAiInboxReply = (threadId: string) =>
@@ -502,3 +576,21 @@ export const toggleAutoDmRule = (id: string) =>
 
 export const deleteAutoDmRule = (id: string) =>
   apiJson<{ success: boolean; rules: AutoDmRule[] }>(`/api/automations/${id}`, { method: "DELETE" });
+
+// 6. Live OAuth Status & Real-Time Webhooks
+export const fetchWebhooksConfig = () => apiJson<WebhooksConfigResponse>("/api/webhooks/config");
+
+export const fetchOAuthStatus = () => apiJson<OAuthStatusResponse>("/api/oauth/status");
+
+export const refreshPlatformOAuth = (platform: SocialPlatform) =>
+  apiJson<{
+    success: boolean;
+    credentials?: {
+      isConfigured?: boolean;
+      isSandboxMode?: boolean;
+      hasRefreshToken?: boolean;
+      expiresAt?: string;
+    };
+  }>(`/api/oauth/${encodeURIComponent(platform)}/refresh`, {
+    method: "POST",
+  });

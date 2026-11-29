@@ -16,6 +16,12 @@ import {
   Power,
   X,
   MessageSquare,
+  Search,
+  CheckCircle2,
+  RotateCcw,
+  Webhook,
+  Copy,
+  ShieldCheck,
 } from "lucide-react";
 import {
   AutoDmLog,
@@ -23,19 +29,22 @@ import {
   InboxThread,
   SocialPlatform,
   TrackedLink,
+  WebhooksConfigResponse,
   createAutoDmRule,
   deleteAutoDmRule,
   draftAiInboxReply,
   fetchInboxState,
   fetchTrackedLinks,
+  fetchWebhooksConfig,
   sendInboxReply,
   simulateInboundInteraction,
   subscribeToGrowthEvents,
   toggleAutoDmRule,
+  updateInboxThreadStatus,
 } from "@/services/growthService";
 
 type InboxTab = "inbox" | "automations";
-type ThreadFilter = "all" | "unread" | "auto_replied" | "replied";
+type ThreadFilter = "all" | "unread" | "auto_replied" | "replied" | "resolved";
 
 const UnifiedInbox: React.FC = () => {
   const [activeTab, setActiveTab] = useState<InboxTab>("inbox");
@@ -45,14 +54,18 @@ const UnifiedInbox: React.FC = () => {
   const [links, setLinks] = useState<TrackedLink[]>([]);
   const [selectedThreadId, setSelectedThreadId] = useState<string>("");
   const [filterStatus, setFilterStatus] = useState<ThreadFilter>("all");
-  const [replyText, setReplyText] = useState("");
+  const [platformFilter, setPlatformFilter] = useState<"all" | Exclude<SocialPlatform, "pinterest">>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [draftsByThread, setDraftsByThread] = useState<Record<string, string>>({});
   const [isDraftingAi, setIsDraftingAi] = useState(false);
   const [isSendingReply, setIsSendingReply] = useState(false);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [loading, setLoading] = useState(true);
 
   // Test Inbound Interaction Modal (shows real-time Auto-DM firing)
   const [showTestInbound, setShowTestInbound] = useState(false);
   const [testPlatform, setTestPlatform] = useState<Exclude<SocialPlatform, "pinterest">>("linkedin");
+  const [testInteractionType, setTestInteractionType] = useState<"comment" | "dm" | "mention">("comment");
   const [testSender, setTestSender] = useState("Taylor Brooks");
   const [testHandle, setTestHandle] = useState("@taylor_growth");
   const [testContent, setTestContent] = useState("Awesome post! Please send me the GUIDE!");
@@ -71,13 +84,22 @@ const UnifiedInbox: React.FC = () => {
   const [ruleShortCode, setRuleShortCode] = useState("bp_guide");
   const [isSavingRule, setIsSavingRule] = useState(false);
 
+  const [showWebhookModal, setShowWebhookModal] = useState(false);
+  const [webhooksConfig, setWebhooksConfig] = useState<WebhooksConfigResponse | null>(null);
+  const [copiedWebhookKey, setCopiedWebhookKey] = useState<string | null>(null);
+
   const loadData = async () => {
     try {
-      const [inboxRes, linksRes] = await Promise.all([fetchInboxState(), fetchTrackedLinks()]);
+      const [inboxRes, linksRes, webhookRes] = await Promise.all([
+        fetchInboxState(),
+        fetchTrackedLinks(),
+        fetchWebhooksConfig().catch(() => null),
+      ]);
       setThreads(inboxRes.threads);
       setRules(inboxRes.rules);
       setLogs(inboxRes.logs);
       setLinks(linksRes.links);
+      if (webhookRes) setWebhooksConfig(webhookRes);
       setSelectedThreadId((prev) => prev || inboxRes.threads[0]?.id || "");
     } catch (err) {
       console.error("Failed to load unified inbox:", err);
@@ -89,7 +111,11 @@ const UnifiedInbox: React.FC = () => {
   useEffect(() => {
     loadData();
     const unsub = subscribeToGrowthEvents((evt) => {
-      if (evt.type === "inbox_updated" || evt.type === "automations_updated") {
+      if (
+        evt.type === "inbox_updated" ||
+        evt.type === "automations_updated" ||
+        evt.type === "webhook_received"
+      ) {
         loadData();
       }
     });
@@ -97,21 +123,35 @@ const UnifiedInbox: React.FC = () => {
   }, []);
 
   const filteredThreads = useMemo(() => {
-    if (filterStatus === "all") return threads;
-    return threads.filter((t) => t.status === filterStatus);
-  }, [threads, filterStatus]);
+    const q = searchQuery.trim().toLowerCase();
+    return threads.filter((t) => {
+      if (filterStatus !== "all" && t.status !== filterStatus) return false;
+      if (platformFilter !== "all" && t.platform !== platformFilter) return false;
+      if (q) {
+        const hay = `${t.senderName} ${t.senderHandle} ${t.content} ${t.postTitle || ""}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [threads, filterStatus, platformFilter, searchQuery]);
 
   const activeThread = useMemo(
     () => threads.find((t) => t.id === selectedThreadId) || filteredThreads[0] || null,
     [threads, selectedThreadId, filteredThreads]
   );
 
+  const replyText = activeThread ? draftsByThread[activeThread.id] || "" : "";
+  const setReplyTextForActive = (val: string) => {
+    if (!activeThread) return;
+    setDraftsByThread((prev) => ({ ...prev, [activeThread.id]: val }));
+  };
+
   const handleDraftAiReply = async () => {
     if (!activeThread) return;
     setIsDraftingAi(true);
     try {
       const res = await draftAiInboxReply(activeThread.id);
-      setReplyText(res.reply);
+      setReplyTextForActive(res.reply);
       toast.success("AI reply drafted using your active Brand Voice DNA.");
     } catch {
       toast.error("Could not generate AI reply.");
@@ -126,13 +166,40 @@ const UnifiedInbox: React.FC = () => {
     setIsSendingReply(true);
     try {
       await sendInboxReply(activeThread.id, replyText.trim());
-      setReplyText("");
+      setReplyTextForActive("");
       toast.success("Reply sent.");
       loadData();
     } catch {
       toast.error("Failed to send reply.");
     } finally {
       setIsSendingReply(false);
+    }
+  };
+
+  const handleCopyWebhookUrl = async (url: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedWebhookKey(key);
+      toast.success("Webhook endpoint copied.");
+      setTimeout(() => setCopiedWebhookKey(null), 1800);
+    } catch {
+      toast.error("Copy failed.");
+    }
+  };
+
+  const handleToggleResolve = async () => {
+    if (!activeThread) return;
+    setIsUpdatingStatus(true);
+    try {
+      const nextStatus: InboxThread["status"] =
+        activeThread.status === "resolved" ? (activeThread.replies.length > 0 ? "replied" : "unread") : "resolved";
+      await updateInboxThreadStatus(activeThread.id, nextStatus);
+      toast.success(nextStatus === "resolved" ? "Marked conversation resolved." : "Reopened conversation.");
+      loadData();
+    } catch {
+      toast.error("Failed to update conversation status.");
+    } finally {
+      setIsUpdatingStatus(false);
     }
   };
 
@@ -145,16 +212,16 @@ const UnifiedInbox: React.FC = () => {
         platform: testPlatform,
         senderName: testSender.trim() || "Reader",
         senderHandle: testHandle.trim() || "@reader",
-        interactionType: "comment",
+        interactionType: testInteractionType,
         content: testContent.trim(),
         postTitle: "Live Engagement Stream",
       });
       setSelectedThreadId(res.thread.id);
       setShowTestInbound(false);
       if (res.triggeredRule) {
-        toast.success(`Incoming comment matched "${res.triggeredRule.keyword}" — Auto-DM dispatched!`);
+        toast.success(`Incoming ${testInteractionType} matched "${res.triggeredRule.keyword}" — Auto-DM dispatched!`);
       } else {
-        toast.success("Incoming interaction added to Unified Inbox.");
+        toast.success(`Incoming ${testInteractionType} added to Unified Inbox.`);
       }
       loadData();
     } catch (err) {
@@ -242,7 +309,20 @@ const UnifiedInbox: React.FC = () => {
             </p>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                void fetchWebhooksConfig()
+                  .then((cfg) => setWebhooksConfig(cfg))
+                  .catch(() => null);
+                setShowWebhookModal(true);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Webhook className="w-3.5 h-3.5 text-[#5A54F9]" />
+              <span>Webhooks &amp; Live Setup</span>
+            </button>
             <button
               type="button"
               onClick={() => setShowTestInbound(true)}
@@ -298,29 +378,59 @@ const UnifiedInbox: React.FC = () => {
           </div>
         ) : activeTab === "inbox" ? (
           <div className="space-y-4">
-            {/* Simple Status Filter */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1">
-              {(
-                [
-                  { id: "all", label: "All Messages" },
-                  { id: "unread", label: "Needs Reply" },
-                  { id: "auto_replied", label: "Auto-DM Sent" },
-                  { id: "replied", label: "Replied" },
-                ] as Array<{ id: ThreadFilter; label: string }>
-              ).map((f) => (
-                <button
-                  key={f.id}
-                  type="button"
-                  onClick={() => setFilterStatus(f.id)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
-                    filterStatus === f.id
-                      ? "bg-foreground text-background"
-                      : "bg-card border border-border text-muted-foreground hover:text-foreground"
-                  }`}
+            {/* Status Filter, Platform Filter & Search */}
+            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+              <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+                {(
+                  [
+                    { id: "all", label: "All Messages" },
+                    { id: "unread", label: "Needs Reply" },
+                    { id: "auto_replied", label: "Auto-DM Sent" },
+                    { id: "replied", label: "Replied" },
+                    { id: "resolved", label: "Resolved" },
+                  ] as Array<{ id: ThreadFilter; label: string }>
+                ).map((f) => (
+                  <button
+                    key={f.id}
+                    type="button"
+                    onClick={() => setFilterStatus(f.id)}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer ${
+                      filterStatus === f.id
+                        ? "bg-foreground text-background"
+                        : "bg-card border border-border text-muted-foreground hover:text-foreground"
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="relative flex-1 sm:w-52">
+                  <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Search sender or text..."
+                    className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-card border border-border text-xs"
+                  />
+                </div>
+                <select
+                  value={platformFilter}
+                  onChange={(e) =>
+                    setPlatformFilter(e.target.value as "all" | Exclude<SocialPlatform, "pinterest">)
+                  }
+                  className="px-3 py-1.5 rounded-xl bg-card border border-border text-xs font-semibold cursor-pointer"
                 >
-                  {f.label}
-                </button>
-              ))}
+                  <option value="all">All Channels</option>
+                  <option value="linkedin">LinkedIn</option>
+                  <option value="x">X (Twitter)</option>
+                  <option value="instagram">Instagram</option>
+                  <option value="youtube">YouTube</option>
+                  <option value="reddit">Reddit</option>
+                </select>
+              </div>
             </div>
 
             {/* Clean Split Layout */}
@@ -354,15 +464,24 @@ const UnifiedInbox: React.FC = () => {
                         <p className="text-xs text-muted-foreground line-clamp-2 mt-1">
                           {thread.content}
                         </p>
-                        <div className="mt-1.5 text-[11px] font-medium">
-                          {thread.status === "auto_replied" ? (
-                            <span className="text-emerald-600 dark:text-emerald-400">
-                              Auto-DM Triggered ({thread.triggeredRuleName})
+                        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px] font-medium">
+                          <span>
+                            {thread.status === "resolved" ? (
+                              <span className="text-emerald-600 dark:text-emerald-400">Resolved</span>
+                            ) : thread.status === "auto_replied" ? (
+                              <span className="text-emerald-600 dark:text-emerald-400">
+                                Auto-DM Triggered ({thread.triggeredRuleName})
+                              </span>
+                            ) : thread.status === "replied" ? (
+                              <span className="text-muted-foreground">Replied</span>
+                            ) : (
+                              <span className="text-[#5A54F9]">Needs reply</span>
+                            )}
+                          </span>
+                          {thread.source === "webhook" && (
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-[#5A54F9]/10 text-[#5A54F9]">
+                              Webhook
                             </span>
-                          ) : thread.status === "replied" ? (
-                            <span className="text-muted-foreground">Replied</span>
-                          ) : (
-                            <span className="text-[#5A54F9]">Needs reply</span>
                           )}
                         </div>
                       </button>
@@ -393,6 +512,29 @@ const UnifiedInbox: React.FC = () => {
                             {activeThread.postTitle ? ` · on "${activeThread.postTitle}"` : ""}
                           </div>
                         </div>
+
+                        <button
+                          type="button"
+                          disabled={isUpdatingStatus}
+                          onClick={handleToggleResolve}
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 cursor-pointer transition-colors ${
+                            activeThread.status === "resolved"
+                              ? "bg-secondary text-foreground hover:bg-muted"
+                              : "bg-emerald-600/10 text-emerald-700 dark:text-emerald-300 border border-emerald-600/25 hover:bg-emerald-600 hover:text-white"
+                          }`}
+                        >
+                          {activeThread.status === "resolved" ? (
+                            <>
+                              <RotateCcw className="w-3.5 h-3.5" />
+                              <span>Reopen</span>
+                            </>
+                          ) : (
+                            <>
+                              <CheckCircle2 className="w-3.5 h-3.5" />
+                              <span>Mark Resolved</span>
+                            </>
+                          )}
+                        </button>
                       </div>
 
                       {/* Original Incoming Message */}
@@ -412,8 +554,21 @@ const UnifiedInbox: React.FC = () => {
                                   : "bg-[#5A54F9]/8 border-[#5A54F9]/25"
                               }`}
                             >
-                              <div className="flex items-center justify-between text-[11px] font-semibold mb-1">
-                                <span className="text-foreground">{rep.senderLabel}</span>
+                              <div className="flex items-center justify-between gap-2 text-[11px] font-semibold mb-1">
+                                <div className="flex items-center gap-2">
+                                  <span className="text-foreground">{rep.senderLabel}</span>
+                                  {rep.deliveryMode && (
+                                    <span
+                                      className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                                        rep.deliveryMode === "live_api"
+                                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                                          : "bg-muted text-muted-foreground"
+                                      }`}
+                                    >
+                                      {rep.deliveryMode === "live_api" ? "Live API" : "Sandbox"}
+                                    </span>
+                                  )}
+                                </div>
                                 <span className="text-muted-foreground">
                                   {new Date(rep.sentAt).toLocaleTimeString([], {
                                     hour: "2-digit",
@@ -422,6 +577,11 @@ const UnifiedInbox: React.FC = () => {
                                 </span>
                               </div>
                               <p className="text-foreground/90 leading-relaxed">{rep.text}</p>
+                              {rep.deliveryError && (
+                                <p className="text-[10px] text-amber-600 dark:text-amber-400 mt-1">
+                                  {rep.deliveryError}
+                                </p>
+                              )}
                             </div>
                           ))}
                         </div>
@@ -450,7 +610,7 @@ const UnifiedInbox: React.FC = () => {
                       <textarea
                         rows={3}
                         value={replyText}
-                        onChange={(e) => setReplyText(e.target.value)}
+                        onChange={(e) => setReplyTextForActive(e.target.value)}
                         placeholder="Write a helpful reply..."
                         className="w-full p-3 rounded-xl bg-background border border-border text-xs leading-relaxed"
                       />
@@ -544,12 +704,26 @@ const UnifiedInbox: React.FC = () => {
                 {logs.map((log) => (
                   <div key={log.id} className="py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1 text-xs">
                     <div className="min-w-0">
-                      <span className="font-semibold text-foreground">{log.recipientHandle}</span>{" "}
-                      <span className="text-muted-foreground">
-                        matched <span className="font-mono text-foreground">{log.keywordMatched}</span> on{" "}
-                        {log.platform}
-                      </span>
-                      <div className="text-[11px] text-muted-foreground truncate">{log.dmSent}</div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-semibold text-foreground">{log.recipientHandle}</span>
+                        <span className="text-muted-foreground">
+                          matched <span className="font-mono text-foreground">{log.keywordMatched}</span> on{" "}
+                          {log.platform}
+                        </span>
+                        <span
+                          className={`text-[10px] px-1.5 py-0.5 rounded font-semibold ${
+                            log.deliveryMode === "live_api"
+                              ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                              : "bg-muted text-muted-foreground"
+                          }`}
+                        >
+                          {log.deliveryMode === "live_api" ? "Live API Sent" : "Sandbox"}
+                        </span>
+                      </div>
+                      <div className="text-[11px] text-muted-foreground truncate mt-0.5">{log.dmSent}</div>
+                      {log.deliveryError && (
+                        <div className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">{log.deliveryError}</div>
+                      )}
                     </div>
                     <span className="text-muted-foreground tabular-nums shrink-0">
                       {new Date(log.timestamp).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
@@ -605,6 +779,23 @@ const UnifiedInbox: React.FC = () => {
                 </select>
               </div>
               <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">Interaction Type</label>
+                <select
+                  value={testInteractionType}
+                  onChange={(e) =>
+                    setTestInteractionType(e.target.value as "comment" | "dm" | "mention")
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs"
+                >
+                  <option value="comment">Comment</option>
+                  <option value="dm">Direct Message (DM)</option>
+                  <option value="mention">Mention</option>
+                </select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div>
                 <label className="block text-xs font-semibold text-foreground mb-1">Sender Name</label>
                 <input
                   type="text"
@@ -613,16 +804,15 @@ const UnifiedInbox: React.FC = () => {
                   className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs"
                 />
               </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-semibold text-foreground mb-1">Handle</label>
-              <input
-                type="text"
-                value={testHandle}
-                onChange={(e) => setTestHandle(e.target.value)}
-                className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs"
-              />
+              <div>
+                <label className="block text-xs font-semibold text-foreground mb-1">Handle</label>
+                <input
+                  type="text"
+                  value={testHandle}
+                  onChange={(e) => setTestHandle(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-background border border-border text-xs"
+                />
+              </div>
             </div>
 
             <div>
@@ -835,6 +1025,136 @@ const UnifiedInbox: React.FC = () => {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* WEBHOOKS & LIVE SETUP MODAL */}
+      {showWebhookModal && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-2xl max-w-2xl w-full p-6 shadow-xl space-y-5 max-h-[88vh] overflow-y-auto">
+            <div className="flex items-center justify-between border-b border-border pb-3">
+              <div>
+                <h2 className="font-heading text-lg font-bold text-foreground flex items-center gap-2">
+                  <Webhook className="w-4 h-4 text-[#5A54F9]" />
+                  Real-Time Social Webhooks &amp; Live Dispatch
+                </h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Register these endpoints in your developer portals to stream live comments, mentions, and DMs into BrandPilot.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowWebhookModal(false)}
+                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {webhooksConfig && (
+              <div className="rounded-xl bg-secondary/40 border border-border p-3.5 flex items-center justify-between gap-3 text-xs">
+                <div className="flex items-center gap-2 text-muted-foreground">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>{webhooksConfig.verifyTokenHint}</span>
+                </div>
+                <span className="text-[11px] font-mono text-muted-foreground">HMAC-SHA256 Ready</span>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              {(webhooksConfig?.endpoints || []).map((ep) => (
+                <div key={ep.platform} className="rounded-xl border border-border p-4 bg-background/60 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wide text-foreground">
+                      {ep.platform} Webhook Endpoint
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        ep.liveApiConnected
+                          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          : "bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {ep.liveApiConnected ? "Live Outbound API Ready" : "Sandbox Outbound Mode"}
+                    </span>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 text-[11px] bg-card border border-border rounded-lg px-2.5 py-1.5">
+                      <span className="text-muted-foreground shrink-0 font-semibold">Dev:</span>
+                      <code className="font-mono truncate text-foreground flex-1">{ep.devUrl}</code>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyWebhookUrl(ep.devUrl, `dev_${ep.platform}`)}
+                        className="text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                        title="Copy dev webhook URL"
+                      >
+                        {copiedWebhookKey === `dev_${ep.platform}` ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                    <div className="flex items-center justify-between gap-2 text-[11px] bg-card border border-border rounded-lg px-2.5 py-1.5">
+                      <span className="text-muted-foreground shrink-0 font-semibold">Live:</span>
+                      <code className="font-mono truncate text-foreground flex-1">{ep.sharedUrl}</code>
+                      <button
+                        type="button"
+                        onClick={() => void handleCopyWebhookUrl(ep.sharedUrl, `shared_${ep.platform}`)}
+                        className="text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                        title="Copy live webhook URL"
+                      >
+                        {copiedWebhookKey === `shared_${ep.platform}` ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-500" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="space-y-2 border-t border-border pt-4">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                  Recent Webhook Events
+                </h3>
+                <span className="text-[11px] text-muted-foreground tabular-nums">
+                  {webhooksConfig?.recentEvents?.length || 0} received
+                </span>
+              </div>
+              {!webhooksConfig?.recentEvents || webhooksConfig.recentEvents.length === 0 ? (
+                <p className="text-xs text-muted-foreground py-3">
+                  No external webhook payloads received yet. Verified GET challenges and POST events appear here automatically.
+                </p>
+              ) : (
+                <div className="divide-y divide-border/60 rounded-xl border border-border overflow-hidden">
+                  {webhooksConfig.recentEvents.slice(0, 8).map((ev) => (
+                    <div key={ev.id} className="px-3 py-2 text-xs flex items-center justify-between gap-2 bg-background/50">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="font-bold capitalize text-foreground">{ev.platform}</span>
+                        <span className="text-muted-foreground truncate">{ev.senderHandle}</span>
+                        <span className="text-[10px] px-1.5 py-0.5 rounded bg-secondary text-foreground">
+                          {ev.interactionType}
+                        </span>
+                        {ev.triggeredAutoDm && (
+                          <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold">
+                            Auto-DM ({ev.deliveryMode === "live_api" ? "Live" : "Sandbox"})
+                          </span>
+                        )}
+                      </div>
+                      <span className="text-[11px] text-muted-foreground tabular-nums shrink-0">
+                        {new Date(ev.receivedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

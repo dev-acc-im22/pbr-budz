@@ -148,12 +148,36 @@ export class InstagramPublisher implements PlatformPublisher {
       const mediaId = publishRes.data?.id;
       const publishedUrl = `https://instagram.com/p/${shortcode}/`;
 
+      let commentResult: { success: boolean; commentId?: string; error?: string } | undefined;
+      if (payload.firstComment && payload.firstComment.trim() && mediaId) {
+        try {
+          const commentRes = await axios.post(
+            `https://graph.facebook.com/v19.0/${mediaId}/comments`,
+            null,
+            {
+              params: {
+                message: payload.firstComment.trim(),
+                access_token: token,
+              },
+              timeout: 10000,
+            }
+          );
+          commentResult = {
+            success: true,
+            commentId: commentRes.data?.id || `ig_comment_${Date.now()}`,
+          };
+        } catch (cErr: unknown) {
+          commentResult = { success: false, error: (cErr as Error).message };
+        }
+      }
+
       return {
         success: true,
         platform: "instagram",
         isSimulated: false,
         platformPostId: mediaId,
         publishedUrl,
+        commentResult,
         timestamp: nowIso,
       };
     } catch (error: unknown) {
