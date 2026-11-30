@@ -33,11 +33,19 @@ const HeroSection = () => {
           </span>
         </div>
 
-        {/* Main Headline - Simple & High-Converting */}
-        <h1 
-          className="font-heading font-extrabold text-4xl sm:text-6xl md:text-7xl lg:text-8xl tracking-tight leading-[1.08] mb-6 text-slate-900 dark:text-white max-w-4xl mx-auto"
+        {/* Main Headline - Two-Line Layout with Muted Horizontal Purple Gradient */}
+        <h1
+          className="font-heading font-extrabold text-[2rem] sm:text-5xl md:text-6xl lg:text-[4.25rem] xl:text-[4.75rem] tracking-tight leading-[1.12] mb-6 text-slate-900 dark:text-white mx-auto"
         >
-          Create 1 Week of Content in <span className="text-[#5A54F9]">30 Minutes</span>
+          <span className="block sm:whitespace-nowrap">
+            Create 1 Week of Content
+          </span>
+          <span className="block mt-1 sm:whitespace-nowrap">
+            in{" "}
+            <span className="bg-gradient-to-r from-[#3B2667] via-[#4E3582] to-[#65499C] dark:from-[#6D559E] dark:via-[#7C63AD] dark:to-[#8E76BD] bg-clip-text text-transparent">
+              30 Minutes
+            </span>
+          </span>
         </h1>
 
         {/* Subtitle - Direct Creator Benefits */}
