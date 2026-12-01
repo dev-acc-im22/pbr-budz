@@ -1,69 +1,61 @@
-import { 
-  Brain, 
-  Share2, 
-  Clock, 
-  Sparkles, 
-  Flame, 
+import {
+  Brain,
+  Share2,
+  Clock,
+  Sparkles,
   TrendingUp,
   LayoutTemplate,
-  Layers,
-  Search
+  Search,
 } from "lucide-react";
 
 const features = [
   {
     icon: Brain,
-    title: "AI That Sounds Exactly Like You",
-    badge: "Authentic Voice",
-    description: "Paste in a few of your best posts. Our AI learns your writing rhythm, catchphrases, tone, and perspective so your audience never suspects an AI wrote it.",
-    takeaway: "No generic robotic text • 100% authentic feel",
-    iconColor: "text-[#8b87fb]",
-    iconBg: "bg-[#5A54F9]/20",
+    title: "Your Exact Voice",
+    description:
+      "Trained on your past posts to match your tone, rhythm, and phrasing—never generic or robotic.",
+    iconColor: "text-[#5A54F9]",
+    iconBg: "bg-[#5A54F9]/10 border border-[#5A54F9]/20",
   },
   {
     icon: TrendingUp,
     title: "Viral Hook Predictor",
-    badge: "Stop Guessing",
-    description: "Get an instant score on how likely your headline or opening line will stop people from scrolling. Fix weak hooks before you post.",
-    takeaway: "3x higher click-through rates on videos and threads",
-    iconColor: "text-emerald-400",
-    iconBg: "bg-emerald-500/20",
+    description:
+      "Score every headline and opening line before publishing so weak hooks never go live.",
+    iconColor: "text-emerald-600",
+    iconBg: "bg-emerald-50 border border-emerald-200/70",
   },
   {
     icon: Share2,
-    title: "1-Click Multi-Platform Repurposing",
-    badge: "Save 10+ Hours",
-    description: "Drop in 1 YouTube video link, podcast transcript, or article idea. Instantly turn it into a Twitter thread, a LinkedIn post, an Instagram carousel, and a Pin.",
-    takeaway: "1 master thought → 5 platform-ready posts",
-    iconColor: "text-purple-400",
-    iconBg: "bg-purple-500/20",
+    title: "1-Click Repurposing",
+    description:
+      "Turn one video link, transcript, or note into X threads, LinkedIn posts, carousels, and Pins.",
+    iconColor: "text-purple-600",
+    iconBg: "bg-purple-50 border border-purple-200/70",
   },
   {
     icon: LayoutTemplate,
-    title: "Slide Carousel Generator",
-    badge: "No Design Skills Needed",
-    description: "Generate beautiful, swipe-worthy visual carousels for LinkedIn and Instagram with ready-to-use slide copy, headlines, and call-to-actions.",
-    takeaway: "Get 4x more saves and bookmark shares",
-    iconColor: "text-pink-400",
-    iconBg: "bg-pink-500/20",
+    title: "Carousel Slide Builder",
+    description:
+      "Generate swipeable LinkedIn and Instagram carousels complete with slide copy and CTAs.",
+    iconColor: "text-pink-600",
+    iconBg: "bg-pink-50 border border-pink-200/70",
   },
   {
     icon: Clock,
-    title: "Best-Time Auto Scheduling",
-    badge: "Maximum Reach",
-    description: "Schedule your posts directly to the calendar. Our system tells you the exact prime hours when your specific followers are online and active.",
-    takeaway: "Post at peak engagement windows automatically",
-    iconColor: "text-amber-400",
-    iconBg: "bg-amber-500/20",
+    title: "Best-Time Scheduling",
+    description:
+      "Queue posts directly to your calendar at the peak hours your audience is online.",
+    iconColor: "text-amber-600",
+    iconBg: "bg-amber-50 border border-amber-200/70",
   },
   {
     icon: Search,
-    title: "Competitor & Trend Explorer",
-    badge: "Never Run Out of Ideas",
-    description: "Search any niche or industry topic to see what is trending right now. Get fresh hook ideas and viral frameworks proven to get attention.",
-    takeaway: "100+ fresh content ideas generated in 60 seconds",
-    iconColor: "text-sky-400",
-    iconBg: "bg-sky-500/20",
+    title: "Trend & Hook Explorer",
+    description:
+      "Spot rising topics in your niche and pull proven viral hook formats in seconds.",
+    iconColor: "text-sky-600",
+    iconBg: "bg-sky-50 border border-sky-200/70",
   },
 ];
 
@@ -76,48 +68,40 @@ const FeaturesSection = () => {
           {/* Subtle Ambient Radial Lighting */}
           <div className="absolute top-1/4 left-1/3 w-[500px] h-[300px] bg-[#5A54F9]/20 blur-[140px] rounded-full pointer-events-none" />
 
-          <div className="relative z-10 text-center mb-12 max-w-3xl mx-auto">
+          <div className="relative z-10 text-center mb-12 max-w-2xl mx-auto">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#5A54F9]/20 text-[#8b87fb] text-xs font-bold uppercase tracking-wider mb-4 border border-[#5A54F9]/30">
               <Sparkles className="w-3.5 h-3.5" />
               Creator Superpowers
             </div>
             <h2 className="font-heading font-extrabold text-3xl sm:text-4xl md:text-5xl mb-4 text-white tracking-tight">
-              Everything You Need to <span className="text-[#8b87fb]">Dominate Social Media</span>
+              Everything You Need to{" "}
+              <span className="text-[#8b87fb]">Dominate Social Media</span>
             </h2>
             <p className="text-slate-300 text-base sm:text-lg leading-relaxed">
-              No complicated prompt engineering. Just simple, powerful tools that help you write better content in a fraction of the time.
+              Simple, focused tools that help you write better content in a fraction of the time.
             </p>
           </div>
 
-          {/* 6 Feature Grid */}
+          {/* 6 Feature Grid (Refined, Airy Light-Mode Cards) */}
           <div className="relative z-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
             {features.map((f, i) => (
               <div
                 key={i}
-                className="bg-slate-900/90 rounded-2xl p-6 sm:p-7 border border-slate-800 hover:border-slate-700 transition-all duration-200 flex flex-col justify-between"
+                className="bg-white text-slate-900 rounded-2xl p-7 sm:p-8 border border-slate-200/90 hover:border-[#5A54F9]/50 shadow-[0_14px_34px_-12px_rgba(0,0,0,0.45)] hover:-translate-y-0.5 transition-all duration-200"
               >
-                <div>
-                  <div className="flex items-center justify-between mb-4">
-                    <div className={`w-11 h-11 rounded-xl ${f.iconBg} ${f.iconColor} flex items-center justify-center font-bold`}>
-                      <f.icon className="w-5 h-5" />
-                    </div>
-                    <span className="text-[11px] font-bold text-slate-300 bg-slate-800 border border-slate-700 px-2.5 py-1 rounded-full">
-                      {f.badge}
-                    </span>
-                  </div>
-
-                  <h3 className="font-heading font-bold text-lg text-white mb-2">
-                    {f.title}
-                  </h3>
-                  <p className="text-xs sm:text-sm text-slate-400 mb-5 leading-relaxed">
-                    {f.description}
-                  </p>
+                <div
+                  className={`w-11 h-11 rounded-xl ${f.iconBg} ${f.iconColor} flex items-center justify-center mb-5`}
+                >
+                  <f.icon className="w-5 h-5" />
                 </div>
 
-                <div className="pt-4 border-t border-slate-800 text-xs font-semibold text-[#8b87fb] flex items-center gap-1.5">
-                  <Flame className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                  <span>{f.takeaway}</span>
-                </div>
+                <h3 className="font-heading font-bold text-[18px] text-slate-950 tracking-[-0.01em] mb-2.5">
+                  {f.title}
+                </h3>
+
+                <p className="text-sm text-slate-600 leading-[1.6]">
+                  {f.description}
+                </p>
               </div>
             ))}
           </div>

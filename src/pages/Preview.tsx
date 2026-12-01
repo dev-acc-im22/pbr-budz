@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import Navbar from "@/components/Navbar";
 import LiveDemoSection from "@/components/LiveDemoSection";
+import PlatformCards from "@/components/PlatformCards";
 import Footer from "@/components/Footer";
 
 const Preview = () => {
@@ -13,6 +14,7 @@ const Preview = () => {
       <Navbar />
       <main className="flex-1 pt-14">
         <LiveDemoSection />
+        <PlatformCards />
       </main>
       <Footer />
     </div>
