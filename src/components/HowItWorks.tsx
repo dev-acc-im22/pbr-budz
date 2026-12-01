@@ -27,10 +27,10 @@ const steps = [
 
 const HowItWorks = () => {
   return (
-    <section className="py-16">
+    <section className="py-16 bg-gradient-to-r from-[#2D1B4E] via-[#170D2B] to-[#050608]">
       <div className="container mx-auto px-4 max-w-6xl">
-        {/* LIGHT CONTAINER */}
-        <div className="bg-slate-50 dark:bg-slate-900/60 rounded-3xl p-8 sm:p-12 border border-slate-200 dark:border-slate-800 shadow-md">
+        {/* LIGHT GRAY CONTAINER */}
+        <div className="bg-[#ECEFF3] dark:bg-slate-900/60 rounded-3xl p-8 sm:p-12 border border-slate-200/90 dark:border-slate-800 shadow-xl">
           <div className="text-center mb-12 max-w-3xl mx-auto">
             <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#5A54F9]/10 text-[#5A54F9] text-xs font-bold uppercase tracking-wider mb-4 border border-[#5A54F9]/20">
               <Zap className="w-3.5 h-3.5" />

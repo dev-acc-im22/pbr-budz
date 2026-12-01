@@ -7,19 +7,18 @@ interface FooterProps {
 }
 
 const Footer = ({ forceDark = false }: FooterProps) => {
-  const footerBg = forceDark
-    ? "dark border-t border-white/10 bg-neutral-950 text-zinc-100"
-    : "border-t border-border/60 bg-secondary/30";
-  const headingText = forceDark ? "text-white" : "text-foreground";
-  const bodyText = forceDark ? "text-zinc-300" : "text-muted-foreground";
-  const mutedText = forceDark ? "text-zinc-400" : "text-muted-foreground";
-  const linkHover = forceDark ? "hover:text-indigo-300" : "hover:text-[#5A54F9]";
-  const socialBtnClass = forceDark
-    ? "w-8 h-8 rounded-lg bg-zinc-900 border border-white/15 flex items-center justify-center text-zinc-300"
-    : "w-8 h-8 rounded-lg glass flex items-center justify-center text-muted-foreground";
-  const accentColor = forceDark ? "text-indigo-400" : "text-[#5A54F9]";
-  const dividerBorder = forceDark ? "border-white/10" : "border-border/60";
-  const dotColor = forceDark ? "text-zinc-600" : "text-border";
+  void forceDark;
+  const footerBg =
+    "border-t border-white/10 bg-gradient-to-r from-[#2D1B4E] via-[#170D2B] to-[#050608] text-zinc-100";
+  const headingText = "text-white";
+  const bodyText = "text-slate-300";
+  const mutedText = "text-slate-400";
+  const linkHover = "hover:text-[#A594F9]";
+  const socialBtnClass =
+    "w-8 h-8 rounded-lg bg-white/10 border border-white/15 flex items-center justify-center text-slate-200";
+  const accentColor = "text-[#A594F9]";
+  const dividerBorder = "border-white/10";
+  const dotColor = "text-slate-600";
 
   return (
     <footer className={`${footerBg} pt-16 pb-12 relative overflow-hidden`}>

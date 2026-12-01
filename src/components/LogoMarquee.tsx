@@ -13,11 +13,11 @@ const trustedBrands = [
 
 const LogoMarquee = () => {
   return (
-    <section className="py-10 overflow-hidden">
+    <section className="py-10 overflow-hidden bg-gradient-to-r from-[#2D1B4E] via-[#170D2B] to-[#050608] border-y border-white/10">
       <div className="container mx-auto px-4 max-w-6xl">
         <div className="text-center mb-6">
-          <p className="text-xs text-slate-500 dark:text-slate-400 uppercase tracking-widest font-heading font-bold flex items-center justify-center gap-2">
-            <Award className="w-3.5 h-3.5 text-[#5A54F9]" />
+          <p className="text-xs text-slate-300 uppercase tracking-widest font-heading font-bold flex items-center justify-center gap-2">
+            <Award className="w-3.5 h-3.5 text-[#A594F9]" />
             <span>Recognized by top leaders and creators worldwide.</span>
           </p>
         </div>
@@ -28,13 +28,13 @@ const LogoMarquee = () => {
             {[...trustedBrands, ...trustedBrands, ...trustedBrands].map((brand, i) => (
               <div
                 key={`${brand.name}-${i}`}
-                className="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-[#5A54F9]/40 transition-all group shrink-0 cursor-default"
+                className="flex items-center gap-2.5 px-4 py-2 rounded-xl bg-white/[0.07] border border-white/15 hover:border-[#8b87fb]/50 transition-all group shrink-0 cursor-default"
               >
-                <div className="w-2 h-2 rounded-full bg-[#5A54F9]/60 group-hover:bg-[#5A54F9] transition-colors" />
-                <span className="font-heading font-bold text-sm text-slate-800 dark:text-slate-200 group-hover:text-[#5A54F9] transition-colors tracking-tight">
+                <div className="w-2 h-2 rounded-full bg-[#A594F9]/80 group-hover:bg-[#A594F9] transition-colors" />
+                <span className="font-heading font-bold text-sm text-white group-hover:text-[#A594F9] transition-colors tracking-tight">
                   {brand.name}
                 </span>
-                <span className="text-[10px] font-semibold text-slate-500 bg-slate-200/70 dark:bg-slate-800 px-2 py-0.5 rounded-md">
+                <span className="text-[10px] font-semibold text-slate-200 bg-white/10 px-2 py-0.5 rounded-md">
                   {brand.label}
                 </span>
               </div>
