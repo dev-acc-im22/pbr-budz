@@ -8,10 +8,11 @@ import {
   Layers,
   User
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import HeroWorkflowIllustration from "@/components/HeroWorkflowIllustration";
 
 const HeroSection = () => {
+  const navigate = useNavigate();
   return (
     <section className="relative pt-28 pb-16 sm:pt-32 sm:pb-20 lg:pt-36 lg:pb-24 overflow-hidden bg-gradient-to-b from-slate-50/90 via-white to-white dark:from-[#080A10] dark:via-[#0B0E17] dark:to-[#090B11] border-b border-slate-200/60 dark:border-slate-800/60">
       {/* Measured Atmospheric Lighting */}
@@ -68,7 +69,7 @@ const HeroSection = () => {
             {/* Action Button: Primary CTA + Frictionless Trial Note */}
             <div className="flex flex-wrap items-center gap-x-5 gap-y-3 mb-8">
               <Link
-                to="/login"
+                to="/create-account"
                 className="group inline-flex items-center justify-center gap-2.5 px-8 py-4 rounded-xl bg-[#5A54F9] hover:bg-[#4B45EB] text-white font-semibold text-[15px] tracking-[-0.01em] shadow-[0_12px_28px_-8px_rgba(90,84,249,0.5),inset_0_1px_0_rgba(255,255,255,0.22)] hover:-translate-y-0.5 hover:shadow-[0_16px_34px_-8px_rgba(90,84,249,0.55),inset_0_1px_0_rgba(255,255,255,0.28)] active:translate-y-0 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5A54F9] focus-visible:ring-offset-2 dark:focus-visible:ring-offset-slate-950 whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span>Start Free 14-Day Trial</span>
@@ -136,11 +137,7 @@ const HeroSection = () => {
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-5 max-w-xl">
               <button
                 type="button"
-                onClick={() =>
-                  document
-                    .querySelector("main > section:nth-of-type(2)")
-                    ?.scrollIntoView({ behavior: "smooth", block: "start" })
-                }
+                onClick={() => navigate("/preview")}
                 className="group flex items-center gap-2.5 p-3 rounded-xl bg-white/95 dark:bg-slate-900/80 border border-slate-200/85 dark:border-slate-800 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-8px_rgba(90,84,249,0.2)] hover:border-[#5A54F9]/40 dark:hover:border-[#5A54F9]/50 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5A54F9] cursor-pointer text-left"
               >
                 <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#5A54F9] to-[#4338CA] text-white shadow-sm shadow-[#5A54F9]/25 flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
@@ -158,11 +155,7 @@ const HeroSection = () => {
 
               <button
                 type="button"
-                onClick={() =>
-                  document
-                    .querySelector("main > section:nth-of-type(2)")
-                    ?.scrollIntoView({ behavior: "smooth", block: "start" })
-                }
+                onClick={() => navigate("/preview")}
                 className="group flex items-center gap-2.5 p-3 rounded-xl bg-white/95 dark:bg-slate-900/80 border border-slate-200/85 dark:border-slate-800 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-8px_rgba(78,53,130,0.22)] hover:border-[#65499C]/40 dark:hover:border-[#8E76BD]/50 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#5A54F9] cursor-pointer text-left"
               >
                 <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-[#3B2667] via-[#4E3582] to-[#65499C] text-white shadow-sm shadow-[#4E3582]/25 flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">
@@ -180,11 +173,7 @@ const HeroSection = () => {
 
               <button
                 type="button"
-                onClick={() =>
-                  document
-                    .querySelector("main > section:nth-of-type(2)")
-                    ?.scrollIntoView({ behavior: "smooth", block: "start" })
-                }
+                onClick={() => navigate("/preview")}
                 className="group flex items-center gap-2.5 p-3 rounded-xl bg-white/95 dark:bg-slate-900/80 border border-slate-200/85 dark:border-slate-800 shadow-[0_2px_10px_-4px_rgba(15,23,42,0.06)] hover:-translate-y-0.5 hover:shadow-[0_12px_24px_-8px_rgba(16,185,129,0.2)] hover:border-emerald-500/40 dark:hover:border-emerald-500/50 transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer text-left"
               >
                 <span className="w-8 h-8 rounded-lg bg-gradient-to-br from-emerald-500 to-teal-600 text-white shadow-sm shadow-emerald-500/25 flex items-center justify-center shrink-0 transition-transform duration-150 group-hover:scale-105">

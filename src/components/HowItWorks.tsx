@@ -80,7 +80,7 @@ const HowItWorks = () => {
           {/* Bottom Quick Start Action */}
           <div className="text-center pt-2">
             <Link
-              to="/login"
+              to="/create-account"
               className="inline-flex items-center gap-2 px-7 py-3.5 rounded-xl bg-[#5A54F9] hover:bg-[#4842e8] text-white font-bold text-sm shadow-md transition-all"
             >
               <Sparkles className="w-4 h-4" />

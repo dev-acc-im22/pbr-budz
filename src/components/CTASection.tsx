@@ -30,7 +30,7 @@ const CTASection = () => {
             {/* Button Row */}
             <div className="flex flex-col sm:flex-row items-center justify-center gap-4 mb-8">
               <Link
-                to="/login"
+                to="/create-account"
                 className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-8 py-4 rounded-xl bg-[#5A54F9] text-white font-bold text-base shadow-xl shadow-[#5A54F9]/30 hover:bg-[#4842e8] hover:-translate-y-0.5 transition-all"
               >
                 <Sparkles className="h-5 w-5" />

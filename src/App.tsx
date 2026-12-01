@@ -11,6 +11,7 @@ import { initRealtimePublishingSync } from "@/services/firebaseService";
 import LoginScreen from "@/components/LoginScreen";
 import Navbar from "@/components/Navbar";
 import Index from "./pages/Index";
+import Preview from "./pages/Preview";
 import YouTubeAssist from "./pages/YouTubeAssist";
 import XAssist from "./pages/XAssist";
 import LinkedInAssist from "./pages/LinkedInAssist";
@@ -82,6 +83,7 @@ const App = () => (
               <AuthWrapper>
                 <Routes>
                   <Route path="/" element={<Index />} />
+                  <Route path="/preview" element={<Preview />} />
                   <Route path="/login" element={<><Navbar /><LoginScreen initialMode="signin" /></>} />
                   <Route path="/create-account" element={<><Navbar /><LoginScreen initialMode="signup" /></>} />
                   <Route path="/signup" element={<><Navbar /><LoginScreen initialMode="signup" /></>} />

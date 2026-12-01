@@ -1,6 +1,5 @@
 import Navbar from "@/components/Navbar";
 import HeroSection from "@/components/HeroSection";
-import LiveDemoSection from "@/components/LiveDemoSection";
 import LogoMarquee from "@/components/LogoMarquee";
 import PlatformCards from "@/components/PlatformCards";
 import FeaturesSection from "@/components/FeaturesSection";
@@ -28,7 +27,6 @@ const Index = () => {
       
       <main className="flex-1">
         <HeroSection />
-        <LiveDemoSection />
         <LogoMarquee />
         <PlatformCards />
         <OldVsNewSection />

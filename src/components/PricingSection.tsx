@@ -171,7 +171,7 @@ const PricingSection = () => {
 
                 {/* Button */}
                 <Link
-                  to="/login"
+                  to="/create-account"
                   className={`w-full py-3.5 rounded-xl font-bold text-xs text-center flex items-center justify-center gap-2 transition-all ${plan.buttonClass}`}
                 >
                   <span>{plan.cta}</span>
