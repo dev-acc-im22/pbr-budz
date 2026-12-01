@@ -8,14 +8,6 @@ import {
 } from "lucide-react";
 import { motion } from "framer-motion";
 import { useToast } from "@/components/ui/use-toast";
-declare global {
-  interface Window {
-    aistudio?: {
-      hasSelectedApiKey: () => Promise<boolean>;
-      openSelectKey: () => Promise<void>;
-    };
-  }
-}
 
 import { 
   generateYouTubeScript, 
@@ -287,17 +279,6 @@ const YouTubeAssistTool = () => {
   };
 
   const handleGenerateImage = async (concept: string, desc: string, index: number) => {
-    // Check for API key selection
-    if (window.aistudio && typeof window.aistudio.hasSelectedApiKey === 'function') {
-      const hasKey = await window.aistudio.hasSelectedApiKey();
-      if (!hasKey) {
-        if (typeof window.aistudio.openSelectKey === 'function') {
-          await window.aistudio.openSelectKey();
-          // Assume success and proceed, as per guidelines
-        }
-      }
-    }
-
     setIsGeneratingImage(true);
     setActiveThumbnailIndex(index);
     setPreviewImage(null);

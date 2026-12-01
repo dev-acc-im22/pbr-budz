@@ -1,4 +1,4 @@
-import { GoogleGenAI, Type } from "@google/genai";
+import { GoogleGenAI, ThinkingLevel, Type } from "@google/genai";
 import { AsyncLocalStorage } from "node:async_hooks";
 
 const voiceContextStorage = new AsyncLocalStorage<string>();
@@ -9,26 +9,130 @@ const TEXT_MODELS = [
   "gemini-3.1-flash-lite",
 ];
 
+const TRANSCRIBE_MODELS = [
+  "gemini-3.5-transcribe",
+  "gemini-4-hydrogen",
+  "gemini-3.1-flash-lite",
+];
+
+let cachedClientKey = "";
+let cachedClient: GoogleGenAI | null = null;
+
 function getAiClient(): GoogleGenAI | null {
-  const apiKey = process.env.GEMINI_API_KEY;
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
     console.warn("[GeminiServer] GEMINI_API_KEY is not set in environment.");
     return null;
   }
-  return new GoogleGenAI({
-    apiKey,
-    httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build",
+  if (!cachedClient || cachedClientKey !== apiKey) {
+    cachedClientKey = apiKey;
+    cachedClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: {
+        timeout: 25000,
+        headers: {
+          "User-Agent": "aistudio-build",
+        },
       },
-    },
-  });
+    });
+  }
+  return cachedClient;
 }
 
-// Helper to execute generateContent across fallback models
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function getErrorStatus(err: unknown): number | undefined {
+  if (!err || typeof err !== "object") return undefined;
+  const e = err as { status?: unknown; statusCode?: unknown; code?: unknown; cause?: { status?: unknown } };
+  const raw = e.status ?? e.statusCode ?? e.cause?.status;
+  return typeof raw === "number" ? raw : undefined;
+}
+
+function isFatalAuthOrKeyError(err: unknown): boolean {
+  const msg = ((err as Error)?.message || String(err || "")).toUpperCase();
+  const status = getErrorStatus(err);
+  if (msg === "NO_API_KEY") return true;
+  if (status === 401 || status === 403) return true;
+  if (msg.includes("PERMISSION_DENIED") || msg.includes("API_KEY_INVALID") || msg.includes("API KEY NOT VALID")) {
+    return true;
+  }
+  return false;
+}
+
+function isModelNotFoundError(err: unknown): boolean {
+  const msg = ((err as Error)?.message || String(err || "")).toUpperCase();
+  return getErrorStatus(err) === 404 || msg.includes("NOT_FOUND") || msg.includes("IS NOT FOUND");
+}
+
+function isThinkingConfigError(err: unknown): boolean {
+  const msg = ((err as Error)?.message || String(err || "")).toLowerCase();
+  return getErrorStatus(err) === 400 && (msg.includes("thinking") || msg.includes("thinkinglevel"));
+}
+
+async function runWithTimeout<T>(
+  task: (signal: AbortSignal) => Promise<T>,
+  timeoutMs: number,
+  label: string
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      task(controller.signal),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          controller.abort();
+          const timeoutErr = new Error(`${label} timed out after ${timeoutMs}ms`) as Error & { status?: number };
+          timeoutErr.status = 504;
+          reject(timeoutErr);
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export function parseModelJson<T = unknown>(rawText: string): T {
+  const trimmed = String(rawText || "").trim();
+  if (!trimmed) {
+    throw new SyntaxError("Empty JSON response from model");
+  }
+  const unfenced = trimmed
+    .replace(/^```(?:json|JSON)?\s*\n?/, "")
+    .replace(/\n?```\s*$/, "")
+    .trim();
+
+  try {
+    return JSON.parse(unfenced) as T;
+  } catch {
+    const objStart = unfenced.indexOf("{");
+    const arrStart = unfenced.indexOf("[");
+    let start = -1;
+    let end = -1;
+    if (arrStart !== -1 && (objStart === -1 || arrStart < objStart)) {
+      start = arrStart;
+      end = unfenced.lastIndexOf("]");
+    } else if (objStart !== -1) {
+      start = objStart;
+      end = unfenced.lastIndexOf("}");
+    }
+    if (start !== -1 && end > start) {
+      return JSON.parse(unfenced.slice(start, end + 1)) as T;
+    }
+    throw new SyntaxError(`Invalid JSON returned by model: ${unfenced.slice(0, 120)}`);
+  }
+}
+
+// Helper to execute generateContent across fallback models with ThinkingLevel.LOW, timeouts, and exponential backoff
 export async function generateWithFallback(
   prompt: string,
-  schemaConfig?: { responseMimeType?: string; responseSchema?: unknown }
+  schemaConfig?: {
+    responseMimeType?: string;
+    responseSchema?: unknown;
+    tools?: Array<Record<string, unknown>>;
+    timeoutMs?: number;
+  }
 ): Promise<string> {
   const ai = getAiClient();
   if (!ai) {
@@ -40,34 +144,222 @@ export async function generateWithFallback(
     ? `${activeVoice}\n\nCRITICAL: Adopt the Brand Voice DNA above in tone, cadence, and vocabulary while fulfilling the request below.\n\n---\n${prompt}`
     : prompt;
 
+  const baseTimeoutMs = schemaConfig?.timeoutMs ?? (schemaConfig?.tools ? 18000 : 14000);
   let lastError: unknown = null;
+
   for (const model of TEXT_MODELS) {
-    try {
-      const config: Record<string, unknown> = {};
-      if (schemaConfig?.responseMimeType) {
-        config.responseMimeType = schemaConfig.responseMimeType;
-      }
-      if (schemaConfig?.responseSchema) {
-        config.responseSchema = schemaConfig.responseSchema;
-      }
+    let allowThinkingConfig = model === "gemini-4-hydrogen";
+    const maxAttempts = 2;
 
-      const response = await ai.models.generateContent({
-        model,
-        contents: finalPrompt,
-        config: Object.keys(config).length > 0 ? config : undefined,
-      });
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        const text = await runWithTimeout(
+          async (abortSignal) => {
+            const config: Record<string, unknown> = { abortSignal };
+            if (allowThinkingConfig) {
+              config.thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+            }
+            if (schemaConfig?.responseMimeType) {
+              config.responseMimeType = schemaConfig.responseMimeType;
+            }
+            if (schemaConfig?.responseSchema) {
+              config.responseSchema = schemaConfig.responseSchema;
+            }
+            if (schemaConfig?.tools) {
+              config.tools = schemaConfig.tools;
+            }
 
-      if (response && response.text) {
-        return response.text;
+            const response = await ai.models.generateContent({
+              model,
+              contents: finalPrompt,
+              config,
+            });
+            return response?.text?.trim() || "";
+          },
+          baseTimeoutMs,
+          `Gemini ${model}`
+        );
+
+        if (text) {
+          return text;
+        }
+        throw new Error(`Empty response text from ${model}`);
+      } catch (err: unknown) {
+        if (isFatalAuthOrKeyError(err)) {
+          throw err;
+        }
+        lastError = err;
+        const errMsg = (err as Error)?.message || String(err);
+        console.warn(
+          `[GeminiServer] Model ${model} attempt ${attempt + 1}/${maxAttempts} failed: ${errMsg.substring(0, 140)}`
+        );
+
+        if (isModelNotFoundError(err)) {
+          break; // Immediately move to fallback model
+        }
+        if (allowThinkingConfig && isThinkingConfigError(err)) {
+          allowThinkingConfig = false;
+          continue;
+        }
+        if (attempt + 1 < maxAttempts) {
+          const delayMs = 350 * Math.pow(2, attempt) + Math.floor(Math.random() * 200);
+          await sleep(delayMs);
+        }
       }
-    } catch (err: unknown) {
-      const errMsg = (err as Error)?.message || String(err);
-      console.warn(`[GeminiServer] Model ${model} failed: ${errMsg.substring(0, 120)}. Trying fallback...`);
-      lastError = err;
     }
   }
 
   throw lastError || new Error("All Gemini models failed");
+}
+
+export async function generateJsonWithFallback<T = unknown>(
+  prompt: string,
+  schemaConfig?: {
+    responseMimeType?: string;
+    responseSchema?: unknown;
+    tools?: Array<Record<string, unknown>>;
+    timeoutMs?: number;
+  }
+): Promise<T> {
+  const effectiveConfig = {
+    ...schemaConfig,
+    responseMimeType: schemaConfig?.responseMimeType || "application/json",
+  };
+  let lastError: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const effectivePrompt =
+      attempt === 0
+        ? prompt
+        : `${prompt}\n\nIMPORTANT: Return ONLY strictly valid raw JSON matching the schema with no markdown code fences or commentary.`;
+    const raw = await generateWithFallback(effectivePrompt, effectiveConfig);
+    try {
+      return parseModelJson<T>(raw);
+    } catch (err) {
+      lastError = err;
+      console.warn(`[GeminiServer] JSON parse attempt ${attempt + 1} failed, retrying...`);
+    }
+  }
+  throw lastError || new Error("Failed to parse structured JSON from Gemini");
+}
+
+function escapeXml(str: string): string {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function wrapTextLines(text: string, maxChars: number, maxLines: number): string[] {
+  const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let current = "";
+  for (const w of words) {
+    if (!current) {
+      current = w;
+    } else if ((current + " " + w).length <= maxChars) {
+      current += " " + w;
+    } else {
+      lines.push(current);
+      current = w;
+      if (lines.length >= maxLines) break;
+    }
+  }
+  if (current && lines.length < maxLines) {
+    lines.push(current);
+  }
+  return lines;
+}
+
+function buildVisualSvgDataUrl(opts: {
+  width: number;
+  height: number;
+  bgStart: string;
+  bgEnd: string;
+  accent: string;
+  textColor?: string;
+  badge?: string;
+  headline: string;
+  subtitle?: string;
+  footerLeft?: string;
+  footerRight?: string;
+}): string {
+  const {
+    width,
+    height,
+    bgStart,
+    bgEnd,
+    accent,
+    textColor = "#FFFFFF",
+    badge = "",
+    headline,
+    subtitle = "",
+    footerLeft = "",
+    footerRight = "",
+  } = opts;
+
+  const isPortrait = height > width;
+  const isWide = width > height;
+  const pad = Math.round(width * 0.08);
+  const headlineSize = isWide ? Math.round(height * 0.1) : Math.round(width * 0.068);
+  const subtitleSize = Math.round(headlineSize * 0.46);
+  const maxCharsHeadline = isWide ? 24 : 20;
+  const maxCharsSubtitle = isWide ? 44 : 34;
+
+  const headlineLines = wrapTextLines(headline, maxCharsHeadline, isPortrait ? 5 : 4);
+  const subtitleLines = subtitle ? wrapTextLines(subtitle, maxCharsSubtitle, 4) : [];
+
+  const headlineStartY = badge
+    ? Math.round(height * (isPortrait ? 0.28 : 0.34))
+    : Math.round(height * 0.3);
+  const lineStep = Math.round(headlineSize * 1.2);
+  const subtitleStartY = headlineStartY + headlineLines.length * lineStep + Math.round(height * 0.045);
+
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="${escapeXml(bgStart)}" />
+      <stop offset="100%" stop-color="${escapeXml(bgEnd)}" />
+    </linearGradient>
+    <radialGradient id="glow" cx="85%" cy="18%" r="55%">
+      <stop offset="0%" stop-color="${escapeXml(accent)}" stop-opacity="0.34" />
+      <stop offset="100%" stop-color="${escapeXml(accent)}" stop-opacity="0" />
+    </radialGradient>
+  </defs>
+  <rect width="${width}" height="${height}" fill="url(#bgGrad)" />
+  <rect width="${width}" height="${height}" fill="url(#glow)" />
+  <rect x="0" y="0" width="${width}" height="${Math.max(8, Math.round(height * 0.012))}" fill="${escapeXml(accent)}" />
+  <circle cx="${Math.round(width * 0.88)}" cy="${Math.round(height * 0.22)}" r="${Math.round(Math.min(width, height) * 0.2)}" fill="${escapeXml(accent)}" fill-opacity="0.1" />
+  <circle cx="${Math.round(width * 0.14)}" cy="${Math.round(height * 0.86)}" r="${Math.round(Math.min(width, height) * 0.14)}" fill="${escapeXml(accent)}" fill-opacity="0.08" />
+  ${
+    badge
+      ? `<rect x="${pad}" y="${Math.round(height * 0.14)}" width="${Math.min(width - pad * 2, Math.max(150, badge.length * 14 + 44))}" height="42" rx="21" fill="${escapeXml(accent)}" fill-opacity="0.22" stroke="${escapeXml(accent)}" stroke-width="1.5" />
+  <text x="${pad + 22}" y="${Math.round(height * 0.14) + 27}" fill="${escapeXml(textColor)}" font-family="Montserrat, Inter, Arial, sans-serif" font-size="18" font-weight="700" letter-spacing="1.2">${escapeXml(badge.toUpperCase())}</text>`
+      : ""
+  }
+  ${headlineLines
+    .map(
+      (line, idx) =>
+        `<text x="${pad}" y="${headlineStartY + idx * lineStep}" fill="${escapeXml(textColor)}" font-family="Montserrat, Inter, Arial, sans-serif" font-size="${headlineSize}" font-weight="800">${escapeXml(line)}</text>`
+    )
+    .join("\n  ")}
+  ${subtitleLines
+    .map(
+      (line, idx) =>
+        `<text x="${pad}" y="${subtitleStartY + idx * Math.round(subtitleSize * 1.45)}" fill="${escapeXml(textColor)}" fill-opacity="0.86" font-family="Montserrat, Inter, Arial, sans-serif" font-size="${subtitleSize}" font-weight="500">${escapeXml(line)}</text>`
+    )
+    .join("\n  ")}
+  ${
+    footerLeft || footerRight
+      ? `<line x1="${pad}" y1="${height - pad - 44}" x2="${width - pad}" y2="${height - pad - 44}" stroke="${escapeXml(textColor)}" stroke-opacity="0.18" stroke-width="1.5" />
+  <text x="${pad}" y="${height - pad - 12}" fill="${escapeXml(textColor)}" fill-opacity="0.82" font-family="Montserrat, Inter, Arial, sans-serif" font-size="20" font-weight="600">${escapeXml(footerLeft)}</text>
+  <text x="${width - pad}" y="${height - pad - 12}" text-anchor="end" fill="${escapeXml(accent)}" font-family="Montserrat, Inter, Arial, sans-serif" font-size="20" font-weight="700">${escapeXml(footerRight)}</text>`
+      : ""
+  }
+</svg>`;
+
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
 // Fallback generator for LinkedIn Posts if all models are unavailable or API key missing
@@ -183,7 +475,7 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
       }
 
       try {
-        const text = await generateWithFallback(prompt, {
+        const parsed = await generateJsonWithFallback<Array<{ text: string; type: string }>>(prompt, {
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.ARRAY,
@@ -197,11 +489,11 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
             },
           },
         });
-        const parsed = JSON.parse(text);
         if (Array.isArray(parsed) && parsed.length > 0) {
           return parsed;
         }
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] generateLinkedInPosts API error, using contextual fallback:", err);
       }
       return getContextualLinkedInPosts(topic, persona);
@@ -221,6 +513,7 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
         const text = await generateWithFallback(prompt);
         if (text && text.trim()) return text.trim();
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] rewriteLinkedInPost fallback applied:", err);
       }
 
@@ -235,7 +528,7 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
       const prompt = `Simulate the LinkedIn algorithm for this post:\n\n"${post}"\n\nProvide an algorithmic score (0-100), estimated impressions (e.g., "25k"), estimated engagement rate (e.g., "3.5%"), and 1 sentence of feedback on how to improve it for a professional audience.`;
       
       try {
-        const text = await generateWithFallback(prompt, {
+        const parsed = await generateJsonWithFallback<{ score: number; reach: string; engagement: string; feedback: string }>(prompt, {
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -248,9 +541,9 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
             required: ["score", "reach", "engagement", "feedback"],
           },
         });
-        const parsed = JSON.parse(text);
         if (parsed && typeof parsed.score === "number") return parsed;
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] simulateLinkedInAlgorithm fallback applied:", err);
       }
 
@@ -268,7 +561,7 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
       const prompt = `Generate 4 highly clickable, viral-style YouTube video ideas about "${topic}". For each idea, provide a catchy title, estimated outlier views (e.g., "1.2M"), average channel views (e.g., "150K"), and the psychological hook used (e.g., "Curiosity + Challenge").`;
       
       try {
-        const text = await generateWithFallback(prompt, {
+        const parsed = await generateJsonWithFallback<Array<{ title: string; views: string; avg: string; hook: string }>>(prompt, {
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.ARRAY,
@@ -284,9 +577,9 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
             },
           },
         });
-        const parsed = JSON.parse(text);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] generateYouTubeIdeas fallback applied:", err);
       }
       return getContextualYouTubeIdeas(topic);
@@ -294,10 +587,10 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
 
     case "generateTitlesAndTags": {
       const topic = String(payload.topic || "");
-      const prompt = `Generate 5 viral YouTube title options and 8 optimized SEO search tags for a video about "${topic}". Format as JSON with "titles" (array of strings) and "tags" (array of strings).`;
+      const prompt = `Generate 5 highly clickable, SEO-optimized YouTube title variations and 15 relevant SEO tags for a video about "${topic}". Format as JSON with "titles" (array of strings) and "tags" (array of strings).`;
       
       try {
-        const text = await generateWithFallback(prompt, {
+        const parsed = await generateJsonWithFallback<{ titles: string[]; tags: string[] }>(prompt, {
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -308,9 +601,9 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
             required: ["titles", "tags"],
           },
         });
-        const parsed = JSON.parse(text);
         if (parsed?.titles && parsed?.tags) return parsed;
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] generateTitlesAndTags fallback applied:", err);
       }
 
@@ -337,10 +630,10 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
 
     case "generateXTweets": {
       const topic = String(payload.topic || "");
-      const prompt = `Generate 3 viral X (Twitter) tweets about "${topic}". Provide the tweet text and the format type (e.g., "Punchy Hook", "Listicle", "Bold Statement"). Keep them concise and engaging.`;
+      const prompt = `Generate 4 highly engaging, viral-style X (Twitter) posts about "${topic}". Provide the text of the tweet and the type of hook used (e.g., "Thread Hook", "Controversial", "Listicle", "Myth Buster"). Keep them under 280 characters.`;
       
       try {
-        const text = await generateWithFallback(prompt, {
+        const parsed = await generateJsonWithFallback<Array<{ text: string; type: string }>>(prompt, {
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.ARRAY,
@@ -354,9 +647,9 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
             },
           },
         });
-        const parsed = JSON.parse(text);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] generateXTweets fallback applied:", err);
       }
       return getContextualXTweets(topic);
@@ -364,10 +657,10 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
 
     case "generateInstaCaptions": {
       const topic = String(payload.topic || "");
-      const prompt = `Generate 3 Instagram captions for a post about "${topic}". Provide the caption text and the style (e.g., "Short & Punchy", "Story Mode", "Relatable & Fun"). Include appropriate emojis and 4-6 relevant hashtags.`;
+      const prompt = `Generate 3 highly engaging Instagram captions about "${topic}". Provide the text of the caption (including emojis and 3-5 relevant hashtags) and the type of format used (e.g., "Short & Sweet", "Educational", "Storytelling"). Keep them formatted nicely for Instagram.`;
       
       try {
-        const text = await generateWithFallback(prompt, {
+        const parsed = await generateJsonWithFallback<Array<{ text: string; type: string }>>(prompt, {
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.ARRAY,
@@ -375,27 +668,38 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
               type: Type.OBJECT,
               properties: {
                 text: { type: Type.STRING },
-                style: { type: Type.STRING },
+                type: { type: Type.STRING },
               },
-              required: ["text", "style"],
+              required: ["text", "type"],
             },
           },
         });
-        const parsed = JSON.parse(text);
         if (Array.isArray(parsed) && parsed.length > 0) return parsed;
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] generateInstaCaptions fallback applied:", err);
       }
-      return getContextualInstaCaptions(topic);
+      return getContextualInstaCaptions(topic).map((c) => ({
+        text: c.text,
+        type: c.style,
+      }));
     }
 
     case "generateCarouselContent": {
       const topic = String(payload.topic || "");
       const persona = payload.persona ? String(payload.persona) : undefined;
-      const prompt = `Generate a 5-slide LinkedIn carousel outline for the topic: "${topic}". Also provide a 'globalTheme' description.`;
+      let prompt = `Generate a 5-slide LinkedIn carousel outline for the topic: "${topic}". 
+      Also provide a 'globalTheme' description that defines a consistent visual style, color palette, and typography for all slides to ensure they look like a seamless, continuous carousel.
+      For each slide, provide a title, the main content text (crisp, concise, max 2-3 short sentences), and a suggestion for the visual design.`;
+      if (persona) {
+        prompt += `\n\nCRITICAL INSTRUCTION: Write the content and suggest the visual theme strictly from the perspective of this persona:\n"${persona}"`;
+      }
       
       try {
-        const text = await generateWithFallback(prompt, {
+        const parsed = await generateJsonWithFallback<{
+          globalTheme: string;
+          slides: Array<{ title: string; content: string; visualSuggestion: string }>;
+        }>(prompt, {
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -417,9 +721,9 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
             required: ["globalTheme", "slides"],
           },
         });
-        const parsed = JSON.parse(text);
         if (parsed?.slides) return parsed;
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] generateCarouselContent fallback applied:", err);
       }
 
@@ -437,10 +741,18 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
 
     case "generatePollContent": {
       const topic = String(payload.topic || "");
-      const prompt = `Create an engaging LinkedIn poll question with 4 options and a post caption for: "${topic}".`;
+      const persona = payload.persona ? String(payload.persona) : undefined;
+      let prompt = `Create an engaging LinkedIn poll question with 4 options and a post caption for: "${topic}".`;
+      if (persona) {
+        prompt += `\n\nCRITICAL INSTRUCTION: Ensure the poll question and options reflect this persona:\n"${persona}"`;
+      }
       
       try {
-        const text = await generateWithFallback(prompt, {
+        const parsed = await generateJsonWithFallback<{
+          question: string;
+          options: string[];
+          postContent: string;
+        }>(prompt, {
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -452,9 +764,9 @@ async function executeGeminiAction(action: string, payload: Record<string, unkno
             required: ["question", "options", "postContent"],
           },
         });
-        const parsed = JSON.parse(text);
         if (parsed?.question && parsed?.options) return parsed;
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] generatePollContent fallback applied:", err);
       }
 
@@ -533,7 +845,11 @@ Return strictly valid JSON with this exact schema:
 }`;
 
       try {
-        const text = await generateWithFallback(prompt, {
+        const parsed = await generateJsonWithFallback<{
+          summary: string;
+          hooks: Array<Record<string, unknown>>;
+          remixedPost: { content: string };
+        }>(prompt, {
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -569,11 +885,11 @@ Return strictly valid JSON with this exact schema:
           },
         });
 
-        const parsed = JSON.parse(text);
         if (parsed?.hooks?.length && parsed?.remixedPost?.content) {
           return parsed;
         }
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] remixEvergreenPost fallback applied:", err);
       }
 
@@ -912,7 +1228,7 @@ CRITICAL FORMATTING RULES PER TARGET:
 Return a JSON array with one entry per requested target, matching its exact platform, postTypeId, and postTypeLabel.`;
 
       try {
-        const text = await generateWithFallback(prompt, {
+        const parsed = await generateJsonWithFallback<Array<Record<string, unknown>>>(prompt, {
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.ARRAY,
@@ -931,7 +1247,6 @@ Return a JSON array with one entry per requested target, matching its exact plat
             },
           },
         });
-        const parsed = JSON.parse(text);
         if (Array.isArray(parsed) && parsed.length > 0) {
           return targets.map((target) => {
             const match = parsed.find(
@@ -1013,6 +1328,7 @@ Return a JSON array with one entry per requested target, matching its exact plat
           });
         }
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] repurposeForPlatforms API error, using smart contextual converter:", err);
       }
 
@@ -1092,7 +1408,7 @@ Return structured JSON with:
 - directivePrompt: clear system instruction telling copywriters how to write in this exact voice`;
 
       try {
-        const text = await generateWithFallback(prompt, {
+        const parsed = await generateJsonWithFallback<{ summary: string }>(prompt, {
           responseMimeType: "application/json",
           responseSchema: {
             type: Type.OBJECT,
@@ -1116,11 +1432,11 @@ Return structured JSON with:
             ],
           },
         });
-        const parsed = JSON.parse(text);
         if (parsed && typeof parsed.summary === "string") {
           return parsed;
         }
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] analyzeBrandVoice fallback applied:", err);
       }
 
@@ -1146,6 +1462,7 @@ Keep it under 280 characters, helpful, conversational, and free of corporate buz
           return { reply: text.trim().replace(/^["']|["']$/g, "") };
         }
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] draftInboxReply fallback applied:", err);
       }
 
@@ -1194,6 +1511,7 @@ Requirements:
           return { text: text.trim() };
         }
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] repurposeContent fallback applied:", err);
       }
 
@@ -1231,6 +1549,7 @@ Requirements:
           return { text: text.trim() };
         }
       } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
         console.warn("[GeminiServer] generatePostFromTranscript fallback applied:", err);
       }
 
@@ -1248,55 +1567,912 @@ Requirements:
     case "transcribeAudio": {
       const base64Data = String(payload.base64Data || "");
       const mimeType = String(payload.mimeType || "audio/webm");
-      const fileName = String(payload.fileName || "voice-note");
 
       if (!base64Data) {
         throw new Error("Audio payload is empty.");
       }
 
       const ai = getAiClient();
-      if (ai) {
-        for (const model of TEXT_MODELS) {
+      if (!ai) {
+        throw new Error("NO_API_KEY");
+      }
+
+      let lastErr: unknown = null;
+      for (const model of TRANSCRIBE_MODELS) {
+        for (let attempt = 0; attempt < 2; attempt++) {
           try {
-            const response = await ai.models.generateContent({
-              model,
-              contents: [
-                {
-                  inlineData: {
-                    mimeType,
-                    data: base64Data,
+            const transcript = await runWithTimeout(
+              async (abortSignal) => {
+                const response = await ai.models.generateContent({
+                  model,
+                  contents: {
+                    parts: [
+                      {
+                        inlineData: {
+                          mimeType,
+                          data: base64Data,
+                        },
+                      },
+                      {
+                        text: "Transcribe the spoken words in this audio recording verbatim with clean punctuation and paragraph breaks. Do not add commentary—return ONLY the transcript text.",
+                      },
+                    ],
                   },
-                },
-                {
-                  text: "Transcribe the spoken words in this audio recording verbatim with clean punctuation and paragraph breaks. Do not add commentary—return ONLY the transcript text.",
-                },
-              ],
-            });
-            if (response?.text?.trim()) {
-              return { transcript: response.text.trim() };
+                  config: { abortSignal },
+                });
+                return response?.text?.trim() || "";
+              },
+              25000,
+              `Audio transcription ${model}`
+            );
+            if (transcript) {
+              return { transcript };
             }
-          } catch (err) {
-            console.warn(`[GeminiServer] Audio transcription on ${model} failed:`, (err as Error).message);
+            throw new Error(`Empty transcript from ${model}`);
+          } catch (err: unknown) {
+            if (isFatalAuthOrKeyError(err)) {
+              throw err;
+            }
+            lastErr = err;
+            console.warn(
+              `[GeminiServer] Audio transcription on ${model} attempt ${attempt + 1} failed:`,
+              (err as Error).message
+            );
+            if (isModelNotFoundError(err)) break;
+            if (attempt === 0) {
+              await sleep(400 + Math.floor(Math.random() * 200));
+            }
           }
         }
       }
 
-      return {
-        transcript: `[Uploaded audio "${fileName}" ready — configure GEMINI_API_KEY for automatic speech-to-text transcription, or edit your notes directly here.]`,
-      };
+      throw lastErr || new Error("Audio transcription failed across all models");
+    }
+
+    case "generateThumbnailsAndTitles": {
+      const topic = String(payload.topic || "");
+      return await generateJsonWithFallback(
+        `Generate 3 catchy YouTube titles and 3 high-CTR thumbnail concepts for a video about "${topic}".`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              titles: { type: Type.ARRAY, items: { type: Type.STRING } },
+              thumbnails: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    concept: { type: Type.STRING },
+                    desc: { type: Type.STRING },
+                  },
+                  required: ["concept", "desc"],
+                },
+              },
+            },
+            required: ["titles", "thumbnails"],
+          },
+        }
+      );
+    }
+
+    case "generatePinterestPinFromUrl": {
+      const url = String(payload.url || "");
+      const aspectRatio = String(payload.aspectRatio || "3:4");
+      let summaryText = "";
+      try {
+        summaryText = await generateWithFallback(
+          `Analyze this blog post URL and extract the core topic, a short punchy Pinterest Pin headline (max 7 words), a concise 1-sentence subtitle, and a 2-word category badge. URL: ${url}`,
+          {
+            tools: [{ urlContext: {} }],
+          }
+        );
+      } catch (err) {
+        if (isFatalAuthOrKeyError(err)) throw err;
+        summaryText = `Pinterest visual summary for ${url}`;
+      }
+
+      const spec = await generateJsonWithFallback<{
+        headline?: string;
+        subtitle?: string;
+        badge?: string;
+        bgStart?: string;
+        bgEnd?: string;
+        accent?: string;
+        domainLabel?: string;
+      }>(
+        `Based on this article context:\n${summaryText}\n\nURL: ${url}\n\nReturn JSON with: headline (max 7 words), subtitle (max 14 words), badge (max 2 words), bgStart (dark rich hex color like #1F122B), bgEnd (deep matching hex color), accent (vibrant hex color), domainLabel (short clean domain name).`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING },
+              subtitle: { type: Type.STRING },
+              badge: { type: Type.STRING },
+              bgStart: { type: Type.STRING },
+              bgEnd: { type: Type.STRING },
+              accent: { type: Type.STRING },
+              domainLabel: { type: Type.STRING },
+            },
+            required: ["headline", "subtitle", "badge", "bgStart", "bgEnd", "accent", "domainLabel"],
+          },
+        }
+      );
+
+      const dims =
+        aspectRatio === "1:1"
+          ? { width: 1000, height: 1000 }
+          : aspectRatio === "9:16"
+          ? { width: 1080, height: 1920 }
+          : { width: 1000, height: 1333 };
+
+      return buildVisualSvgDataUrl({
+        width: dims.width,
+        height: dims.height,
+        bgStart: spec.bgStart || "#23122B",
+        bgEnd: spec.bgEnd || "#3E1833",
+        accent: spec.accent || "#F43F5E",
+        badge: spec.badge || "PIN GUIDE",
+        headline: spec.headline || "Save This Strategy",
+        subtitle: spec.subtitle || "",
+        footerLeft: spec.domainLabel || "",
+        footerRight: "SAVE PIN",
+      });
+    }
+
+    case "generatePinSEO": {
+      const topic = String(payload.topic || "");
+      return await generateJsonWithFallback(
+        `Generate 3 highly clickable, SEO-optimized Pinterest pin titles and 3 keyword-rich Pinterest pin descriptions for the topic: "${topic}". The descriptions should include relevant hashtags at the end.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              titles: { type: Type.ARRAY, items: { type: Type.STRING } },
+              descriptions: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ["titles", "descriptions"],
+          },
+        }
+      );
+    }
+
+    case "analyzeBoardStrategy": {
+      const niche = String(payload.niche || "");
+      return await generateJsonWithFallback(
+        `Analyze the Pinterest niche: "${niche}". Provide a board strategy including 5 recommended board names with SEO-optimized descriptions, and 3-5 core content pillars to focus on.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              boards: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    name: { type: Type.STRING },
+                    description: { type: Type.STRING },
+                  },
+                  required: ["name", "description"],
+                },
+              },
+              contentPillars: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ["boards", "contentPillars"],
+          },
+        }
+      );
+    }
+
+    case "generateIdeaPinStoryboard": {
+      const topic = String(payload.topic || "");
+      const pages = String(payload.pages || "3-5 Pages");
+      return await generateJsonWithFallback(
+        `Generate a Pinterest Idea Pin storyboard for the topic/goal: "${topic}". The storyboard should have approximately ${pages}. For each slide, provide the visual concept, the text overlay to display on screen, and a short script or caption. Also provide a catchy title for the Idea Pin.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              title: { type: Type.STRING },
+              slides: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    pageNumber: { type: Type.NUMBER },
+                    visual: { type: Type.STRING },
+                    textOverlay: { type: Type.STRING },
+                    script: { type: Type.STRING },
+                  },
+                  required: ["pageNumber", "visual", "textOverlay", "script"],
+                },
+              },
+            },
+            required: ["title", "slides"],
+          },
+        }
+      );
+    }
+
+    case "generateSmartSchedule": {
+      const niche = String(payload.niche || "");
+      return await generateJsonWithFallback(
+        `Generate a smart Pinterest scheduling strategy for the niche: "${niche}". Provide 3 optimal times to pin (day and time), and 3 ideas for an upcoming queue (title and a scheduled time like "Today, 3:00 PM").`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              bestTimes: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    day: { type: Type.STRING },
+                    time: { type: Type.STRING },
+                  },
+                  required: ["day", "time"],
+                },
+              },
+              queue: {
+                type: Type.ARRAY,
+                items: {
+                  type: Type.OBJECT,
+                  properties: {
+                    title: { type: Type.STRING },
+                    time: { type: Type.STRING },
+                  },
+                  required: ["title", "time"],
+                },
+              },
+            },
+            required: ["bestTimes", "queue"],
+          },
+        }
+      );
+    }
+
+    case "generateYouTubeScript": {
+      const title = String(payload.title || "");
+      const hook = String(payload.hook || "");
+      return await generateWithFallback(
+        `Write a YouTube video script for a video titled "${title}". The video uses a "${hook}" hook.\nFormat the script clearly with headings like [HOOK], [INTRO], [BODY], [OUTRO] and include estimated timestamps in parentheses like (0:00-0:15) below each heading.\nSeparate sections with blank lines. Keep it engaging and fast-paced.`
+      );
+    }
+
+    case "modifyYouTubeScript": {
+      const script = String(payload.script || "");
+      const instruction = String(payload.instruction || "");
+      return await generateWithFallback(
+        `Here is a YouTube script:\n\n${script}\n\nPlease modify this script based on the following instruction: ${instruction}. Return ONLY the modified script.`
+      );
+    }
+
+    case "analyzeCompetitor": {
+      const url = String(payload.url || "");
+      const parsed = await generateJsonWithFallback<Record<string, unknown>>(
+        `Analyze the YouTube channel URL: "${url}". Provide a realistic competitor profile for this channel. Return channel name, subscriber count (e.g., "5.2M"), a recent outlier video title, its views (e.g., "2.4M"), average views (e.g., "250K"), performance multiplier (e.g., "9.6x"), published date (e.g., "2 days ago"), video duration (e.g., "14:20"), and 3 relevant tags.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              name: { type: Type.STRING },
+              subs: { type: Type.STRING },
+              recentOutlier: { type: Type.STRING },
+              outlierViews: { type: Type.STRING },
+              avgViews: { type: Type.STRING },
+              multiplier: { type: Type.STRING },
+              publishedAt: { type: Type.STRING },
+              duration: { type: Type.STRING },
+              tags: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ["name", "subs", "recentOutlier", "outlierViews", "avgViews", "multiplier", "publishedAt", "duration", "tags"],
+          },
+        }
+      );
+      return { ...parsed, status: "Tracking" };
+    }
+
+    case "generateThumbnailImage": {
+      const concept = String(payload.concept || "");
+      const desc = String(payload.desc || "");
+      const spec = await generateJsonWithFallback<{
+        headline?: string;
+        subtitle?: string;
+        badge?: string;
+        bgStart?: string;
+        bgEnd?: string;
+        accent?: string;
+      }>(
+        `Design a high-CTR 16:9 YouTube thumbnail card layout for concept "${concept}" (${desc}). Return JSON with: headline (max 5 bold punchy words), subtitle (max 10 words), badge (1-2 words), bgStart (deep high-contrast hex color), bgEnd (complementary dark hex color), accent (vivid highlight hex color).`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING },
+              subtitle: { type: Type.STRING },
+              badge: { type: Type.STRING },
+              bgStart: { type: Type.STRING },
+              bgEnd: { type: Type.STRING },
+              accent: { type: Type.STRING },
+            },
+            required: ["headline", "subtitle", "badge", "bgStart", "bgEnd", "accent"],
+          },
+        }
+      );
+      return buildVisualSvgDataUrl({
+        width: 1280,
+        height: 720,
+        bgStart: spec.bgStart || "#111827",
+        bgEnd: spec.bgEnd || "#1E1B4B",
+        accent: spec.accent || "#EF4444",
+        badge: spec.badge || concept,
+        headline: spec.headline || concept,
+        subtitle: spec.subtitle || desc,
+        footerLeft: "HIGH-CTR PREVIEW",
+        footerRight: "16:9",
+      });
+    }
+
+    case "generateSimilarIdeas": {
+      const outlierVideoTitle = String(payload.outlierVideoTitle || "");
+      return await generateJsonWithFallback(
+        `Generate 3 similar YouTube video ideas based on the outlier video titled: "${outlierVideoTitle}".`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: { type: Type.STRING },
+          },
+        }
+      );
+    }
+
+    case "analyzeBooks": {
+      const topic = String(payload.topic || "");
+      return await generateJsonWithFallback(
+        `Suggest 3 books that provide deep insights into the topic: "${topic}". For each book, provide the title, author, and a brief insight relevant to the topic.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                title: { type: Type.STRING },
+                author: { type: Type.STRING },
+                insight: { type: Type.STRING },
+              },
+              required: ["title", "author", "insight"],
+            },
+          },
+        }
+      );
+    }
+
+    case "generateSponsorshipPitch": {
+      const channelName = String(payload.channelName || "");
+      const niche = String(payload.niche || "");
+      const subCount = String(payload.subCount || "");
+      const brandName = String(payload.brandName || "");
+      const product = String(payload.product || "");
+      return await generateJsonWithFallback(
+        `Write a professional, concise, and persuasive sponsorship pitch email for a YouTube creator.\nChannel Name: ${channelName}\nNiche: ${niche}\nSubscribers: ${subCount}\nTarget Brand: ${brandName}\nProduct to promote: ${product}\n\nReturn JSON with 'subject' and 'body'.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              subject: { type: Type.STRING },
+              body: { type: Type.STRING },
+            },
+            required: ["subject", "body"],
+          },
+        }
+      );
+    }
+
+    case "generateCommunityPosts": {
+      const niche = String(payload.niche || "");
+      const recentVideoTopic = String(payload.recentVideoTopic || "");
+      return await generateJsonWithFallback(
+        `Generate 3 engaging YouTube Community Tab post ideas for a creator in the "${niche}" niche. Their recent video was about "${recentVideoTopic}". Include a mix of post types (e.g., Poll, Question, Behind the Scenes, Teaser).`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                type: { type: Type.STRING },
+                content: { type: Type.STRING },
+                options: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: ["type", "content"],
+            },
+          },
+        }
+      );
+    }
+
+    case "generateVideoChapters": {
+      const scriptOrOutline = String(payload.scriptOrOutline || "");
+      return await generateWithFallback(
+        `Generate YouTube video chapters (timestamps and titles) based on the following script or outline.\nFormat it exactly how it should be pasted into a YouTube description (e.g., "0:00 - Intro").\nMake the chapter titles catchy and SEO-friendly.\n\nScript/Outline:\n${scriptOrOutline}`
+      );
+    }
+
+    case "generateShortsScript": {
+      const topic = String(payload.topic || "");
+      const tone = String(payload.tone || "educational");
+      return await generateJsonWithFallback(
+        `Write a high-retention, 60-second YouTube Shorts script about "${topic}". The tone should be ${tone}.\nReturn JSON with 'hook', 'body', and 'callToAction'.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              hook: { type: Type.STRING },
+              body: { type: Type.STRING },
+              callToAction: { type: Type.STRING },
+            },
+            required: ["hook", "body", "callToAction"],
+          },
+        }
+      );
+    }
+
+    case "generatePostContent": {
+      const title = String(payload.title || "");
+      const platform = String(payload.platform || "linkedin");
+      return await generateWithFallback(
+        `Generate an engaging social media post for ${platform} based on the following title/topic:\n\nTitle: "${title}"\n\nMake sure the tone and formatting are optimized for ${platform}.`
+      );
+    }
+
+    case "rewriteXTweet": {
+      const tweet = String(payload.tweet || "");
+      const style = String(payload.style || "bold");
+      return await generateWithFallback(
+        `Rewrite the following X (Twitter) post to be more ${style}:\n\n"${tweet}"\n\nReturn ONLY the rewritten text.`
+      );
+    }
+
+    case "simulateXAlgorithm": {
+      const tweet = String(payload.tweet || "");
+      return await generateJsonWithFallback(
+        `Simulate the X (Twitter) algorithm for this tweet:\n\n"${tweet}"\n\nProvide an algorithmic score (0-100), estimated reach (e.g., "15k"), estimated engagement rate (e.g., "4.5%"), and 1 sentence of feedback on how to improve it.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              score: { type: Type.NUMBER },
+              reach: { type: Type.STRING },
+              engagement: { type: Type.STRING },
+              feedback: { type: Type.STRING },
+            },
+            required: ["score", "reach", "engagement", "feedback"],
+          },
+        }
+      );
+    }
+
+    case "generateXThread": {
+      const topic = String(payload.topic || "");
+      return await generateJsonWithFallback(
+        `Generate a highly engaging, viral-style 5-part X (Twitter) thread about "${topic}".\nTweet 1 must be a strong hook. Tweets 2-4 should provide high value. Tweet 5 must be a Call to Action (CTA).\nKeep each tweet under 280 characters.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                tweet: { type: Type.STRING },
+                type: { type: Type.STRING },
+              },
+              required: ["tweet", "type"],
+            },
+          },
+        }
+      );
+    }
+
+    case "optimizeXProfile": {
+      const currentBio = String(payload.currentBio || "");
+      const niche = String(payload.niche || "");
+      return await generateJsonWithFallback(
+        `Optimize an X (Twitter) profile for a creator in the "${niche}" niche.\nTheir current bio is: "${currentBio}".\nProvide an optimized, high-converting bio (under 160 characters), an idea for their banner image, and an idea for what their pinned tweet should be.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              optimizedBio: { type: Type.STRING },
+              bannerIdea: { type: Type.STRING },
+              pinnedTweetIdea: { type: Type.STRING },
+            },
+            required: ["optimizedBio", "bannerIdea", "pinnedTweetIdea"],
+          },
+        }
+      );
+    }
+
+    case "generateXReplies": {
+      const viralTweet = String(payload.viralTweet || "");
+      return await generateJsonWithFallback(
+        `Generate 3 strategic replies to this viral X (Twitter) post to siphon followers and engagement:\n\n"${viralTweet}"\n\nProvide one reply that "Adds Value", one that is "Contrarian/Disagreeing", and one that uses "Humor/Relatability". Keep them under 280 characters.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                strategy: { type: Type.STRING },
+                reply: { type: Type.STRING },
+              },
+              required: ["strategy", "reply"],
+            },
+          },
+        }
+      );
+    }
+
+    case "repurposeToXThread": {
+      const sourceContent = String(payload.sourceContent || "");
+      return await generateJsonWithFallback(
+        `Repurpose the following long-form content into a highly engaging 5-7 part X (Twitter) thread.\n\nContent:\n"${sourceContent.substring(0, 3000)}"\n\nEnsure the first tweet is a strong hook and the last is a CTA.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                tweet: { type: Type.STRING },
+                type: { type: Type.STRING },
+              },
+              required: ["tweet", "type"],
+            },
+          },
+        }
+      );
+    }
+
+    case "generateSlideImage": {
+      const slideText = String(payload.slideText || "");
+      const visualSuggestion = String(payload.visualSuggestion || "");
+      const globalTheme = String(payload.globalTheme || "Modern deep navy and cobalt");
+      const slideIndex = Number(payload.slideIndex || 1);
+      const totalSlides = Number(payload.totalSlides || 5);
+      const annotation = payload.annotation ? String(payload.annotation) : "";
+      const handle = payload.handle ? String(payload.handle) : "";
+      const persona = payload.persona ? String(payload.persona) : "";
+
+      const spec = await generateJsonWithFallback<{
+        headline?: string;
+        subtitle?: string;
+        badge?: string;
+        bgStart?: string;
+        bgEnd?: string;
+        accent?: string;
+      }>(
+        `Generate a 1:1 LinkedIn carousel slide visual spec for Slide ${slideIndex}/${totalSlides}.\nGlobal Theme: ${globalTheme}\nSlide Text: "${slideText}"\nVisual Concept: "${visualSuggestion}"\n${persona ? `Persona: ${persona}` : ""}\n${annotation ? `User Revision: ${annotation}` : ""}\n\nReturn JSON with: headline (concise 4-7 words summarizing the slide), subtitle (1-2 crisp sentences under 22 words), badge (short label like "KEY INSIGHT"), bgStart (dark rich hex color), bgEnd (matching gradient hex color), accent (vibrant accent hex color).`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              headline: { type: Type.STRING },
+              subtitle: { type: Type.STRING },
+              badge: { type: Type.STRING },
+              bgStart: { type: Type.STRING },
+              bgEnd: { type: Type.STRING },
+              accent: { type: Type.STRING },
+            },
+            required: ["headline", "subtitle", "badge", "bgStart", "bgEnd", "accent"],
+          },
+        }
+      );
+      const cleanHandle = handle
+        ? `LinkedIn.com/${handle.replace(/^https?:\/\/(www\.)?linkedin\.com\/in\//i, "").replace(/^@/, "").replace(/\/$/, "")}`
+        : "";
+      return buildVisualSvgDataUrl({
+        width: 800,
+        height: 800,
+        bgStart: spec.bgStart || "#0F172A",
+        bgEnd: spec.bgEnd || "#1E293B",
+        accent: spec.accent || "#38BDF8",
+        badge: spec.badge || `SLIDE ${slideIndex}`,
+        headline: spec.headline || slideText.slice(0, 48),
+        subtitle: spec.subtitle || slideText,
+        footerLeft: cleanHandle,
+        footerRight: `${slideIndex}/${totalSlides}`,
+      });
+    }
+
+    case "generatePostFromExperience": {
+      const experience = String(payload.experience || "");
+      return await generateWithFallback(
+        `Turn the following experience into a professional, engaging LinkedIn post:\n\n"${experience}"\n\nFocus on the key learnings and actionable takeaways.`
+      );
+    }
+
+    case "generatePostFromStory": {
+      const story = String(payload.story || "");
+      return await generateWithFallback(
+        `Turn the following personal story into a professional, engaging LinkedIn post: "${story}". Use a storytelling approach that highlights a key takeaway.`
+      );
+    }
+
+    case "generatePersonaFromLinkedIn": {
+      const handleOrUrl = String(payload.handleOrUrl || "");
+      return await generateWithFallback(
+        `Analyze the following LinkedIn handle or URL: "${handleOrUrl}". Infer a strong professional persona.\n\nReturn a detailed 3-4 sentence description of their professional persona, tone of voice, leadership authority, analytical clarity, and key topics they likely post about.`
+      );
+    }
+
+    case "rewriteInstaCaption": {
+      const caption = String(payload.caption || "");
+      const style = String(payload.style || "short");
+      return await generateWithFallback(
+        `Rewrite the following Instagram caption to be more ${style}:\n\n"${caption}"\n\nReturn ONLY the rewritten text, formatted nicely for Instagram with emojis and hashtags.`
+      );
+    }
+
+    case "simulateInstaAlgorithm": {
+      const caption = String(payload.caption || "");
+      return await generateJsonWithFallback(
+        `Simulate the Instagram algorithm for this caption:\n\n"${caption}"\n\nProvide an algorithmic score (0-100), estimated reach (e.g., "35k"), estimated engagement rate (e.g., "5.5%"), and 1 sentence of feedback on how to improve it.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              score: { type: Type.NUMBER },
+              reach: { type: Type.STRING },
+              engagement: { type: Type.STRING },
+              feedback: { type: Type.STRING },
+            },
+            required: ["score", "reach", "engagement", "feedback"],
+          },
+        }
+      );
+    }
+
+    case "generateThreads": {
+      const topic = String(payload.topic || "");
+      return await generateJsonWithFallback(
+        `Generate 3 highly engaging, viral-style Threads (series of connected posts) about "${topic}". Follow Hook -> Value -> CTA structure and keep them formatted nicely with line breaks.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                text: { type: Type.STRING },
+                type: { type: Type.STRING },
+              },
+              required: ["text", "type"],
+            },
+          },
+        }
+      );
+    }
+
+    case "optimizeThreadHook": {
+      const hook = String(payload.hook || "");
+      return await generateWithFallback(
+        `Optimize the following Threads hook to be more viral, engaging, and curiosity-inducing. Use proven hook frameworks like "The Curiosity Gap", "Contrarian", "Benefit-Driven", or "Storytelling".\n\nOriginal Hook: "${hook}"\n\nReturn ONLY the optimized hook text.`
+      );
+    }
+
+    case "simulateThreadsAlgorithm": {
+      const thread = String(payload.thread || "");
+      return await generateJsonWithFallback(
+        `Simulate the Threads algorithm for this thread:\n\n"${thread}"\n\nProvide an algorithmic score (0-100), estimated reach (e.g., "25k"), estimated engagement rate (e.g., "3.5%"), and 1 sentence of specific, actionable feedback on how to improve it.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              score: { type: Type.NUMBER },
+              reach: { type: Type.STRING },
+              engagement: { type: Type.STRING },
+              feedback: { type: Type.STRING },
+            },
+            required: ["score", "reach", "engagement", "feedback"],
+          },
+        }
+      );
+    }
+
+    case "generateReelsScript": {
+      const topic = String(payload.topic || "");
+      return await generateJsonWithFallback(
+        `Create a highly engaging, short-form video script (Instagram Reel / TikTok) about "${topic}". Provide a hook, 3-4 body points, and a call to action. For each part, describe the visual action and the audio/spoken text.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                visual: { type: Type.STRING },
+                audio: { type: Type.STRING },
+              },
+              required: ["visual", "audio"],
+            },
+          },
+        }
+      );
+    }
+
+    case "generateInstaCarousel": {
+      const topic = String(payload.topic || "");
+      return await generateJsonWithFallback(
+        `Create a 5-8 slide Instagram Carousel outline about "${topic}". Slide 1 must be a strong hook, middle slides provide high value, and last slide is a CTA. Provide main text and visual idea per slide.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                slideNumber: { type: Type.NUMBER },
+                text: { type: Type.STRING },
+                visualIdea: { type: Type.STRING },
+              },
+              required: ["slideNumber", "text", "visualIdea"],
+            },
+          },
+        }
+      );
+    }
+
+    case "generateInstaSEO": {
+      const topic = String(payload.topic || "");
+      return await generateJsonWithFallback(
+        `Generate an Instagram SEO strategy for a post about "${topic}". Provide 5-8 keywords, 10-15 hashtags, and an image alt text suggestion.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              keywords: { type: Type.ARRAY, items: { type: Type.STRING } },
+              hashtags: { type: Type.ARRAY, items: { type: Type.STRING } },
+              altTextIdea: { type: Type.STRING },
+            },
+            required: ["keywords", "hashtags", "altTextIdea"],
+          },
+        }
+      );
+    }
+
+    case "generateStorySequence": {
+      const topic = String(payload.topic || "");
+      return await generateJsonWithFallback(
+        `Create a 4-part Instagram Story sequence about "${topic}" (1. Hook/Poll, 2. Context, 3. Value, 4. Soft Pitch). Provide slide number, type, content, and visual idea.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                slide: { type: Type.NUMBER },
+                type: { type: Type.STRING },
+                content: { type: Type.STRING },
+                visual: { type: Type.STRING },
+              },
+              required: ["slide", "type", "content", "visual"],
+            },
+          },
+        }
+      );
+    }
+
+    case "generateContentPillars": {
+      const niche = String(payload.niche || "");
+      return await generateJsonWithFallback(
+        `Define 4 distinct content pillars for an Instagram creator in the "${niche}" niche. For each pillar, provide a brief description and 3 specific post ideas.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                pillar: { type: Type.STRING },
+                description: { type: Type.STRING },
+                ideas: { type: Type.ARRAY, items: { type: Type.STRING } },
+              },
+              required: ["pillar", "description", "ideas"],
+            },
+          },
+        }
+      );
+    }
+
+    case "generateDMAutomation": {
+      const offer = String(payload.offer || "");
+      return await generateJsonWithFallback(
+        `Write a DM automation script for offering "${offer}". Provide the post/Reel caption CTA and the conversational DM script.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              postCTA: { type: Type.STRING },
+              dmScript: { type: Type.STRING },
+            },
+            required: ["postCTA", "dmScript"],
+          },
+        }
+      );
+    }
+
+    case "suggestAudioVibe": {
+      const topic = String(payload.topic || "");
+      return await generateJsonWithFallback(
+        `Suggest the perfect Instagram Reels audio vibe for a video about "${topic}". Provide the general vibe and a specific suggestion on how to use it.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              vibe: { type: Type.STRING },
+              suggestion: { type: Type.STRING },
+            },
+            required: ["vibe", "suggestion"],
+          },
+        }
+      );
+    }
+
+    case "analyzeCompetitorPost": {
+      const postText = String(payload.postText || "");
+      return await generateJsonWithFallback(
+        `Analyze this competitor's viral Instagram post:\n\n"${postText}"\n\nBreak down why it works (hook analysis, pacing, emotional trigger), then generate 3 ways to recreate that success in a different brand voice.`,
+        {
+          responseMimeType: "application/json",
+          responseSchema: {
+            type: Type.OBJECT,
+            properties: {
+              analysis: { type: Type.STRING },
+              recreationIdeas: { type: Type.ARRAY, items: { type: Type.STRING } },
+            },
+            required: ["analysis", "recreationIdeas"],
+          },
+        }
+      );
+    }
+
+    case "generateFirstComment": {
+      const postContent = String(payload.postContent || "");
+      const text = await generateWithFallback(
+        `You are an expert social media growth architect. Write a high-converting, value-adding 'first comment' for the following post:\n\n"${postContent}"\n\nRequirements:\n- Add valuable context, a gentle resource link or newsletter CTA, or a question that sparks discussion.\n- Sound genuine, authoritative, and friendly.\n- Keep it under 200 characters.\n- Do NOT sound overly promotional or spammy.`
+      );
+      return text.trim();
     }
 
     default: {
       // Generic prompt handler if raw prompt was sent
       if (payload.prompt && typeof payload.prompt === "string") {
-        try {
-          const text = await generateWithFallback(payload.prompt);
-          return { text };
-        } catch (err) {
-          console.warn(`[GeminiServer] raw prompt fallback for ${action}:`, err);
-        }
+        const text = await generateWithFallback(payload.prompt);
+        return { text };
       }
-      return { status: "ok", message: `Action ${action} processed successfully` };
+      throw new Error(`Unsupported Gemini action: ${action}`);
     }
   }
 }

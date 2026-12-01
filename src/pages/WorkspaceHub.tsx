@@ -51,6 +51,7 @@ interface DrawerApp {
   platformId?: SocialPlatformId;
   iconBg: string;
   icon: React.ComponentType<{ className?: string; size?: number }>;
+  logoSrc?: string;
 }
 
 const DRAWER_APPS: DrawerApp[] = [
@@ -64,6 +65,7 @@ const DRAWER_APPS: DrawerApp[] = [
     platformId: "linkedin",
     iconBg: "bg-[#0A66C2]",
     icon: LinkedInIcon,
+    logoSrc: "/logos/linkedin.svg",
   },
   {
     id: "instagram-assist",
@@ -74,6 +76,7 @@ const DRAWER_APPS: DrawerApp[] = [
     platformId: "instagram",
     iconBg: "bg-gradient-to-tr from-[#f09433] via-[#dc2743] to-[#bc1888]",
     icon: InstagramIcon,
+    logoSrc: "/logos/instagram.svg",
   },
   {
     id: "x-assist",
@@ -82,8 +85,9 @@ const DRAWER_APPS: DrawerApp[] = [
     category: "social",
     path: "/x-assist",
     platformId: "x",
-    iconBg: "bg-zinc-900 dark:bg-zinc-800 ring-1 ring-black/10 dark:ring-white/15",
+    iconBg: "bg-black ring-1 ring-black/10 dark:ring-white/15",
     icon: XIcon,
+    logoSrc: "/logos/x.svg",
   },
   {
     id: "youtube-assist",
@@ -92,8 +96,9 @@ const DRAWER_APPS: DrawerApp[] = [
     category: "social",
     path: "/youtube-assist",
     platformId: "youtube",
-    iconBg: "bg-[#FF0000]",
+    iconBg: "bg-white ring-1 ring-black/10 dark:ring-white/15",
     icon: YouTubeIcon,
+    logoSrc: "/logos/youtube.svg",
   },
   {
     id: "pinterest-assist",
@@ -102,8 +107,9 @@ const DRAWER_APPS: DrawerApp[] = [
     category: "social",
     path: "/pinterest-assist",
     platformId: "pinterest",
-    iconBg: "bg-[#BD081C]",
+    iconBg: "bg-[#E60023]",
     icon: PinterestIcon,
+    logoSrc: "/logos/pinterest.svg",
   },
   {
     id: "reddit-assist",
@@ -114,6 +120,7 @@ const DRAWER_APPS: DrawerApp[] = [
     platformId: "reddit",
     iconBg: "bg-[#FF4500]",
     icon: RedditIcon,
+    logoSrc: "/logos/reddit.svg",
   },
 
   // Section 2A: Scheduling & Distribution
@@ -403,7 +410,14 @@ const WorkspaceHub: React.FC = () => {
           <div
             className={`w-16 h-16 sm:w-[70px] sm:h-[70px] rounded-full ${app.iconBg} flex items-center justify-center shadow-sm transition-transform duration-150 ease-out group-hover:-translate-y-1 group-hover:scale-105 group-active:scale-95 overflow-hidden`}
           >
-            {isSocialBrandIcon ? (
+            {isSocialBrandIcon && app.logoSrc ? (
+              <img
+                src={app.logoSrc}
+                alt={`${app.name} logo`}
+                draggable={false}
+                className="w-full h-full object-cover scale-[1.04]"
+              />
+            ) : isSocialBrandIcon ? (
               <IconComponent size={64} className="w-full h-full scale-[1.06]" />
             ) : (
               <IconComponent size={28} className="w-7 h-7 text-white" />

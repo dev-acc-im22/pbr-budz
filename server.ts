@@ -247,8 +247,19 @@ async function startServer() {
       res.json({ success: true, data });
     } catch (error: unknown) {
       console.error("Error in /api/gemini/execute:", error);
-      const err = error as Error;
-      res.status(500).json({ success: false, error: err.message || "Failed to execute Gemini action" });
+      const err = error as Error & { status?: number };
+      const msg = err.message || "Failed to execute Gemini action";
+      if (msg === "NO_API_KEY") {
+        return res.status(503).json({
+          success: false,
+          error: "Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.",
+        });
+      }
+      const statusCode =
+        typeof err.status === "number" && err.status >= 400 && err.status < 600
+          ? err.status
+          : 500;
+      res.status(statusCode).json({ success: false, error: msg });
     }
   });
 
@@ -1079,7 +1090,19 @@ async function startServer() {
         analysis,
       });
     } catch (error: unknown) {
-      res.status(500).json({ success: false, error: (error as Error).message });
+      const err = error as Error & { status?: number };
+      const msg = err.message || "Failed to analyze brand voice";
+      if (msg === "NO_API_KEY") {
+        return res.status(503).json({
+          success: false,
+          error: "Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.",
+        });
+      }
+      const statusCode =
+        typeof err.status === "number" && err.status >= 400 && err.status < 600
+          ? err.status
+          : 500;
+      res.status(statusCode).json({ success: false, error: msg });
     }
   });
 
@@ -1419,7 +1442,19 @@ async function startServer() {
 
       res.json({ success: true, reply: data?.reply || "" });
     } catch (error: unknown) {
-      res.status(500).json({ success: false, error: (error as Error).message });
+      const err = error as Error & { status?: number };
+      const msg = err.message || "Failed to generate AI reply";
+      if (msg === "NO_API_KEY") {
+        return res.status(503).json({
+          success: false,
+          error: "Gemini API key is not configured on the server. Add GEMINI_API_KEY in Settings > Secrets.",
+        });
+      }
+      const statusCode =
+        typeof err.status === "number" && err.status >= 400 && err.status < 600
+          ? err.status
+          : 500;
+      res.status(statusCode).json({ success: false, error: msg });
     }
   });
 

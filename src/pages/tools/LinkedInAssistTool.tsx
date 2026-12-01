@@ -1119,13 +1119,17 @@ const LinkedInAssistTool = () => {
                         className="w-full bg-white border border-slate-200 rounded-xl pl-12 pr-4 py-3.5 text-slate-900 text-sm focus:outline-none focus:ring-2 focus:ring-[#0a66c2]/50 shadow-sm transition-all"
                         value={pollTopic}
                         onChange={(e) => setPollTopic(e.target.value)}
-                        onKeyDown={(e) => {
+                        onKeyDown={async (e) => {
                           if (e.key === 'Enter' && pollTopic && !isGeneratingPoll) {
                             setIsGeneratingPoll(true);
-                            generatePollContent(pollTopic, linkedInPersona).then(res => {
+                            try {
+                              const res = await generatePollContent(pollTopic, linkedInPersona);
                               setPollResult(res);
+                            } catch (err) {
+                              console.error("Failed to generate poll:", err);
+                            } finally {
                               setIsGeneratingPoll(false);
-                            });
+                            }
                           }
                         }}
                       />
@@ -1133,9 +1137,14 @@ const LinkedInAssistTool = () => {
                     <button 
                       onClick={async () => {
                         setIsGeneratingPoll(true);
-                        const res = await generatePollContent(pollTopic, linkedInPersona);
-                        setPollResult(res);
-                        setIsGeneratingPoll(false);
+                        try {
+                          const res = await generatePollContent(pollTopic, linkedInPersona);
+                          setPollResult(res);
+                        } catch (err) {
+                          console.error("Failed to generate poll:", err);
+                        } finally {
+                          setIsGeneratingPoll(false);
+                        }
                       }}
                       disabled={isGeneratingPoll || !pollTopic}
                       className="bg-[#0a66c2] hover:bg-[#004182] text-white px-8 py-3.5 rounded-xl font-bold text-sm transition-all flex items-center justify-center gap-2 disabled:opacity-50 shadow-sm whitespace-nowrap"

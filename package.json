@@ -14,7 +14,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
-    "@google/genai": "^1.44.0",
+    "@google/genai": "^3.6.1",
     "@hookform/resolvers": "^3.10.0",
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@prisma/client": "^7.10.0",
